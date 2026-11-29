@@ -1595,6 +1595,19 @@ class NarwalState:
         if remaining is not None:
             self.task_remaining_time = max(0, remaining)
             reported_task_details["remaining"] = self.task_remaining_time
+        elif (
+            self.task_progress_percent is not None
+            and 0 < self.task_progress_percent < 100
+            and "3" in decoded
+        ):
+            try:
+                elapsed_sec = int(decoded["3"])
+                if elapsed_sec > 0:
+                    total_sec = (elapsed_sec * 100) / self.task_progress_percent
+                    self.task_remaining_time = max(0, int(total_sec - elapsed_sec))
+                    reported_task_details["remaining"] = self.task_remaining_time
+            except (ValueError, TypeError):
+                pass
         has_robot_side_drying = False
         if _has_dock_drying_timer_fields(decoded):
             timers = _dock_drying_timers(decoded)
