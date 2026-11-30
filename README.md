@@ -33,7 +33,7 @@ Another model? Run `nmap -p 9002 <vacuum-ip>`; if the port is open, [open an iss
 
 ## Installation
 
-Requires Home Assistant 2025.1 or newer and port 9002 reachable from Home Assistant to the robot.
+Requires Home Assistant 2026.3 or newer and port 9002 reachable from Home Assistant to the robot.
 
 **HACS:** HACS → ⋮ → **Custom repositories** → add `https://github.com/sjmotew/NarwalIntegration`
 as *Integration* → download **Narwal Flow Robot Vacuum** → restart Home Assistant.
