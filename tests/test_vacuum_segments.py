@@ -2533,6 +2533,35 @@ class TestSegmentRepairFloorGate:
         vac.coordinator.client.fetch_saved_map_ids.assert_not_awaited()
         vac.async_create_segments_issue.assert_not_called()
 
+    async def test_a_mapped_map_deleted_later_is_noticed(self) -> None:
+        vac = self._vacuum({1, 7})
+        await self._show(vac, _upstairs())
+        vac.coordinator.client.fetch_saved_map_ids.return_value = frozenset({7})
+
+        await self._show(vac, _upstairs())
+        vac.async_create_segments_issue.assert_not_called()
+        assert vac._saved_maps_retry_at < float("inf")
+        vac._saved_maps_retry_at = 0.0
+        await self._show(vac, _upstairs())
+
+        vac.async_create_segments_issue.assert_called_once()
+
+    async def test_an_outdated_answer_is_asked_again(self) -> None:
+        vac = self._vacuum({7})
+        fetch = vac.coordinator.client.fetch_saved_map_ids
+
+        async def switch_meanwhile() -> frozenset[int]:
+            vac.coordinator.client.state.map_data = _ground()
+            return frozenset({7})
+
+        fetch.side_effect = switch_meanwhile
+        await self._show(vac, _upstairs())
+        fetch.side_effect = None
+        fetch.return_value = frozenset({7})
+        await self._show(vac, _upstairs())
+
+        vac.async_create_segments_issue.assert_called_once()
+
     async def test_a_map_that_changed_during_the_request_raises_nothing(self) -> None:
         vac = self._vacuum({2, 7})
 

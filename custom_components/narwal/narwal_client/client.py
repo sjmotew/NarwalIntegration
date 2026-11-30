@@ -2296,7 +2296,8 @@ class NarwalClient:
         Field 2 holds one entry per map, each with its id in field 1. A single
         saved map decodes as a dict (seen on a Flow), several as a list; the
         decoder can also split unlike entries across ``2-1``-style keys. An
-        answer without a usable id raises, so it never reads as "no maps".
+        answer with no entry, or with any entry lacking a usable id, raises: a
+        missing id would read as a deleted map.
         """
         resp = await self.get_all_maps()
         if not resp.accepted:
@@ -2307,14 +2308,12 @@ class NarwalClient:
         for key, value in resp.data.items():
             if key == "2" or key.startswith("2-"):
                 entries.extend(value if isinstance(value, list) else [value])
-        map_ids = frozenset(
-            entry["1"]
-            for entry in entries
-            if isinstance(entry, dict) and isinstance(entry.get("1"), int)
-        ) - {0}
-        if not map_ids:
-            raise NarwalCommandError("get_all_reduced_maps listed no map ids")
-        return map_ids
+        ids = [
+            entry.get("1") if isinstance(entry, dict) else None for entry in entries
+        ]
+        if not ids or not all(isinstance(map_id, int) and map_id > 0 for map_id in ids):
+            raise NarwalCommandError("get_all_reduced_maps reply has unreadable maps")
+        return frozenset(ids)
 
     async def take_picture(self) -> bytes | None:
         """Capture a photo from the robot's camera.

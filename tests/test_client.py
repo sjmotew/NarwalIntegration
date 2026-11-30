@@ -3512,8 +3512,14 @@ class TestFetchSavedMapIds:
 
     @pytest.mark.parametrize(
         ("data", "result_code"),
-        [({"1": 2}, 2), ({"1": 1}, 1), ({"1": 1, "2": [{"34": 5}, b"x"]}, 1)],
-        ids=["refused", "no entries", "no ids"],
+        [
+            ({"1": 2}, 2),
+            ({"1": 1}, 1),
+            ({"1": 1, "2": [{"34": 5}, b"x"]}, 1),
+            ({"1": 1, "2": [{"1": 7}, {"34": 5}]}, 1),
+            ({"1": 1, "2": [{"1": 7}, {"1": 0}]}, 1),
+        ],
+        ids=["refused", "no entries", "no ids", "one entry without id", "id zero"],
     )
     async def test_an_unusable_answer_raises(
         self, data: dict, result_code: int

@@ -55,6 +55,8 @@ _LOGGER = logging.getLogger(__name__)
 
 #: Seconds before an unanswered saved-map list is asked for again.
 SAVED_MAPS_RETRY_INTERVAL = 300.0
+#: Seconds an "another floor" answer holds; the mapped map may be deleted later.
+SAVED_MAPS_RECHECK_INTERVAL = 3600.0
 
 
 @dataclass(frozen=True)
@@ -991,8 +993,10 @@ class NarwalVacuum(NarwalEntity, RestoreEntity, StateVacuumEntity):
             )
             return
         if self._segment_comparison() != comparison:
-            return  # Another map or mapping arrived meanwhile.
+            self._saved_maps_key = None  # Outdated: ask again if it comes back.
+            return
         if mapped_ids & saved_ids:
+            self._saved_maps_retry_at = time.monotonic() + SAVED_MAPS_RECHECK_INTERVAL
             _LOGGER.debug(
                 "Map %d is another floor; the area mapping is kept", map_id
             )
