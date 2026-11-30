@@ -312,6 +312,12 @@ class NarwalConnectionError(Exception):
     """Raised when connection to the vacuum fails."""
 
 
+#: Largest message accepted from the robot. The saved-map list carries every
+#: map (about 120 KB for one on a Flow) and would pass the library's 1 MiB
+#: default, which closes the socket, on a robot with several large maps.
+MAX_MESSAGE_BYTES = 8 * 1024 * 1024
+
+
 class NarwalCommandError(Exception):
     """Raised when a command fails or times out."""
 
@@ -493,7 +499,10 @@ class NarwalClient:
         """
         try:
             ws = await websockets.connect(
-                self.url, ping_interval=30, ping_timeout=10
+                self.url,
+                ping_interval=30,
+                ping_timeout=10,
+                max_size=MAX_MESSAGE_BYTES,
             )
             self._fail_pending_responses("WebSocket connection replaced")
             self._ws = ws
@@ -2280,6 +2289,32 @@ class NarwalClient:
     async def get_all_maps(self) -> CommandResponse:
         """Download all saved/reduced maps."""
         return await self.send_command(TOPIC_CMD_GET_ALL_MAPS, timeout=15.0)
+
+    async def fetch_saved_map_ids(self) -> frozenset[int]:
+        """Return the ids of the maps the robot has saved.
+
+        Field 2 holds one entry per map, each with its id in field 1. A single
+        saved map decodes as a dict (seen on a Flow), several as a list; the
+        decoder can also split unlike entries across ``2-1``-style keys. An
+        answer without a usable id raises, so it never reads as "no maps".
+        """
+        resp = await self.get_all_maps()
+        if not resp.accepted:
+            raise NarwalCommandError(
+                f"get_all_reduced_maps failed with code {resp.result_code}"
+            )
+        entries: list[Any] = []
+        for key, value in resp.data.items():
+            if key == "2" or key.startswith("2-"):
+                entries.extend(value if isinstance(value, list) else [value])
+        map_ids = frozenset(
+            entry["1"]
+            for entry in entries
+            if isinstance(entry, dict) and isinstance(entry.get("1"), int)
+        ) - {0}
+        if not map_ids:
+            raise NarwalCommandError("get_all_reduced_maps listed no map ids")
+        return map_ids
 
     async def take_picture(self) -> bytes | None:
         """Capture a photo from the robot's camera.

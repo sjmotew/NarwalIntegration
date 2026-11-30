@@ -2408,3 +2408,202 @@ class TestAsyncStop:
             await vac.async_return_to_base()
 
         vac.coordinator.client.return_to_base.assert_not_awaited()
+
+
+# Imported through the component so the exception is the one vacuum.py catches.
+_ComponentCommandError = sys.modules[
+    "custom_components.narwal.narwal_client"
+].NarwalCommandError
+
+_MAPPED = [Segment(id="1", name="Kitchen"), Segment(id="2", name="Bathroom")]
+
+
+def _floor(map_id: int, *names: str) -> MapData:
+    return MapData(
+        map_id=map_id,
+        rooms=[
+            RoomInfo(room_id=index, name=name)
+            for index, name in enumerate(names, start=1)
+        ],
+    )
+
+
+def _ground(map_id: int = 1) -> MapData:
+    return _floor(map_id, "Kitchen", "Bathroom")
+
+
+def _upstairs() -> MapData:
+    return _floor(7, "Bedroom", "Study")
+
+
+class TestSegmentRepairFloorGate:
+    """A floor switch must not raise the repair that replaces the mapping."""
+
+    @staticmethod
+    def _vacuum(saved: set[int] | Exception) -> NarwalVacuum:
+        """A vacuum whose mapping has matched map 1."""
+        state = _docked_state()
+        state.map_data = _ground()
+        vac = _make_vacuum(state=state)
+        vac.last_seen_segments = _MAPPED
+        fetch = AsyncMock()
+        if isinstance(saved, Exception):
+            fetch.side_effect = saved
+        else:
+            fetch.return_value = frozenset(saved)
+        vac.coordinator.client.fetch_saved_map_ids = fetch
+        vac.coordinator.config_entry.async_create_background_task = (
+            lambda _hass, coro, _name: asyncio.create_task(coro)
+        )
+        vac._check_segment_changes()
+        return vac
+
+    @staticmethod
+    async def _show(vac: NarwalVacuum, map_data: MapData) -> None:
+        vac.coordinator.client.state.map_data = map_data
+        vac._check_segment_changes()
+        if vac._saved_maps_task is not None:
+            await vac._saved_maps_task
+
+    async def test_floor_switch_raises_nothing_and_asks_once(self) -> None:
+        vac = self._vacuum({1, 7})
+
+        await self._show(vac, _upstairs())
+        await self._show(vac, _upstairs())
+
+        vac.async_create_segments_issue.assert_not_called()
+        vac.coordinator.client.fetch_saved_map_ids.assert_awaited_once()
+
+    async def test_rooms_edited_on_the_mapped_map_raise_without_asking(self) -> None:
+        vac = self._vacuum({1})
+
+        await self._show(vac, _floor(1, "Kitchen", "Study"))
+
+        vac.async_create_segments_issue.assert_called_once()
+        vac.coordinator.client.fetch_saved_map_ids.assert_not_awaited()
+
+    async def test_mapped_map_saved_under_a_new_id_raises(self) -> None:
+        vac = self._vacuum({2, 7})
+
+        await self._show(vac, _floor(2, "Kitchen", "Study"))
+
+        vac.async_create_segments_issue.assert_called_once()
+
+    async def test_new_id_with_the_same_rooms_is_remembered(self) -> None:
+        vac = self._vacuum({2, 7})
+
+        await self._show(vac, _ground(2))
+        await self._show(vac, _upstairs())
+
+        vac.async_create_segments_issue.assert_not_called()
+
+    async def test_edit_after_a_floor_switch_still_raises(self) -> None:
+        vac = self._vacuum({1, 7})
+
+        await self._show(vac, _upstairs())
+        await self._show(vac, _floor(1, "Kitchen", "Study"))
+
+        vac.async_create_segments_issue.assert_called_once()
+
+    @pytest.mark.parametrize(
+        "answer",
+        [_ComponentCommandError("refused"), TimeoutError(), {1}],
+        ids=["refused", "timeout", "active map not listed"],
+    )
+    async def test_unreadable_saved_maps_raise_nothing_and_are_asked_again(
+        self, answer: set[int] | Exception
+    ) -> None:
+        vac = self._vacuum(answer)
+
+        await self._show(vac, _upstairs())
+        await self._show(vac, _upstairs())
+        vac.coordinator.client.fetch_saved_map_ids.assert_awaited_once()
+        vac._saved_maps_retry_at = 0.0
+        await self._show(vac, _upstairs())
+
+        vac.async_create_segments_issue.assert_not_called()
+        assert vac.coordinator.client.fetch_saved_map_ids.await_count == 2
+
+    async def test_nothing_is_asked_during_a_clean(self) -> None:
+        vac = self._vacuum({1, 7})
+        vac.coordinator.client.state.working_status = WorkingStatus.CLEANING
+
+        await self._show(vac, _upstairs())
+
+        vac.coordinator.client.fetch_saved_map_ids.assert_not_awaited()
+        vac.async_create_segments_issue.assert_not_called()
+
+    async def test_a_map_that_changed_during_the_request_raises_nothing(self) -> None:
+        vac = self._vacuum({2, 7})
+
+        async def switch_meanwhile() -> frozenset[int]:
+            vac.coordinator.client.state.map_data = _ground(2)
+            return frozenset({2, 7})
+
+        vac.coordinator.client.fetch_saved_map_ids.side_effect = switch_meanwhile
+
+        await self._show(vac, _upstairs())
+
+        vac.async_create_segments_issue.assert_not_called()
+
+    async def test_saving_the_mapping_again_moves_it_to_that_floor(self) -> None:
+        vac = self._vacuum({1, 7})
+        await self._show(vac, _upstairs())
+
+        vac.last_seen_segments = [
+            Segment(id="1", name="Bedroom"),
+            Segment(id="2", name="Study"),
+        ]
+        await self._show(vac, _upstairs())
+        await self._show(vac, _ground())
+
+        vac.async_create_segments_issue.assert_not_called()
+        assert vac._mapped_map_ids == {7}
+
+    async def test_no_map_has_matched_yet_so_the_repair_is_raised(self) -> None:
+        state = _docked_state()
+        state.map_data = _upstairs()
+        vac = _make_vacuum(state=state)
+        vac.last_seen_segments = _MAPPED
+
+        vac._check_segment_changes()
+
+        vac.async_create_segments_issue.assert_called_once()
+
+    @staticmethod
+    async def _restore(vac: NarwalVacuum, stored: dict) -> None:
+        vac.async_get_last_state = AsyncMock(return_value=None)
+        vac.async_get_last_extra_data = AsyncMock(
+            return_value=MagicMock(as_dict=MagicMock(return_value=stored))
+        )
+        with patch(
+            "custom_components.narwal.entity.NarwalEntity.async_added_to_hass",
+            new=AsyncMock(),
+            create=True,
+        ):
+            await vac.async_added_to_hass()
+
+    async def test_the_mapped_map_survives_a_restart(self) -> None:
+        stored = self._vacuum({1, 7}).extra_restore_state_data.as_dict()
+        after = self._vacuum({1, 7})
+        after._mapped_segments, after._mapped_map_ids = frozenset(), frozenset()
+
+        await self._restore(after, stored)
+        await self._show(after, _upstairs())
+
+        after.async_create_segments_issue.assert_not_called()
+        assert after._mapped_map_ids == {1}
+
+    @pytest.mark.parametrize(
+        "stored",
+        [{}, {"mapped_segments": [["1"]], "mapped_map_ids": [1]}],
+        ids=["older release", "malformed"],
+    )
+    async def test_missing_or_malformed_memory_restores_nothing(
+        self, stored: dict
+    ) -> None:
+        vac = _make_vacuum(state=_docked_state())
+
+        await self._restore(vac, stored)
+
+        assert vac._mapped_map_ids == frozenset()
