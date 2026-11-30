@@ -168,6 +168,21 @@ def test_only_the_cx7_client_reads_the_list(prefix, reads) -> None:
     assert client.state.reads_dock_task_list is reads
 
 
+async def test_a_cx7_discovered_after_construction_reads_the_list(monkeypatch) -> None:
+    client = NarwalClient("192.0.2.1")
+
+    async def send_command(topic, payload=b"", **kwargs):
+        return CommandResponse(
+            result_code=CommandResult.SUCCESS, data={"1": b"hEA7OEshlx"}
+        )
+
+    monkeypatch.setattr(client, "send_command", send_command)
+    await client.get_device_info()
+    client.state.update_from_base_status(DOCK_BAG)
+
+    assert client.state.active_dock_task_keys == (DOCK_TASK_DRY_DOCK_BAG,)
+
+
 @pytest.mark.parametrize("robot_ends_it", [True, False], ids=["ended", "still listed"])
 async def test_stop_trusts_the_list_read_back(monkeypatch, robot_ends_it) -> None:
     monkeypatch.setattr(client_module, "_DOCK_TASK_REFRESH_DELAY", 0)

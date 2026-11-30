@@ -998,7 +998,7 @@ class NarwalState:
     # a docked robot, so it cannot answer "does this model send timers at all?".
     has_sent_dock_drying_timers: bool = False
     has_unmapped_dock_drying_timer: bool = False
-    # Set by the client for models in DOCK_TASK_LIST_PRODUCT_KEYS.
+    # Kept by the client: True for models in DOCK_TASK_LIST_PRODUCT_KEYS.
     reads_dock_task_list: bool = False
     listed_drying_tasks: frozenset[str] = frozenset()
     listed_drying_tasks_time: float = 0.0

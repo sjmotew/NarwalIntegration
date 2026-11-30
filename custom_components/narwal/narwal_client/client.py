@@ -361,12 +361,9 @@ class NarwalClient:
         self.port = port
         self.device_id = device_id
         self.url = f"ws://{_url_host(host)}:{port}"
+        self.state = NarwalState()
         self.topic_prefix = topic_prefix or DEFAULT_TOPIC_PREFIX
         self.supports_broadcasts = supports_broadcasts
-        self.state = NarwalState(
-            reads_dock_task_list=self.topic_prefix.lstrip("/")
-            in DOCK_TASK_LIST_PRODUCT_KEYS
-        )
         self.on_state_update: Callable[[NarwalState], None] | None = None
         self.on_display_map: Callable[[NarwalState], None] | None = None
         self.on_message: Callable[[NarwalMessage], None] | None = None
@@ -405,6 +402,18 @@ class NarwalClient:
         if len(parts) >= 2 and parts[0] == "" and parts[1]:
             self.topic_prefix = f"/{parts[1]}"
             _LOGGER.info("Topic prefix from %s: %s", source, self.topic_prefix)
+
+    @property
+    def topic_prefix(self) -> str:
+        """Topic prefix naming the product key; discovery can change it."""
+        return self._topic_prefix
+
+    @topic_prefix.setter
+    def topic_prefix(self, value: str) -> None:
+        self._topic_prefix = value
+        self.state.reads_dock_task_list = (
+            value.lstrip("/") in DOCK_TASK_LIST_PRODUCT_KEYS
+        )
 
     @property
     def connected(self) -> bool:
