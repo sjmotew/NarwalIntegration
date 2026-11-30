@@ -22,6 +22,7 @@ from .const import (
     COMMAND_RESPONSE_TIMEOUT,
     DEFAULT_PORT,
     DEFAULT_TOPIC_PREFIX,
+    DOCK_TASK_LIST_PRODUCT_KEYS,
     HEARTBEAT_INTERVAL,
     KEEPALIVE_INTERVAL,
     KNOWN_PRODUCT_KEYS,
@@ -283,6 +284,7 @@ def _dock_status_freshness(
 def _apply_accepted_dock_stop(state: NarwalState, task: str) -> None:
     """Optimistically clear the exact task accepted by a stop command."""
     state.clear_assumed_dock_task(task)
+    state.listed_drying_tasks -= {task}
     if not state.has_fresh_idle_dock_drying_snapshot:
         state.clear_dock_drying_task(task)
     if task == DOCK_TASK_EMPTY_DUSTBIN and state.station_activity == 1:
@@ -361,7 +363,10 @@ class NarwalClient:
         self.url = f"ws://{_url_host(host)}:{port}"
         self.topic_prefix = topic_prefix or DEFAULT_TOPIC_PREFIX
         self.supports_broadcasts = supports_broadcasts
-        self.state = NarwalState()
+        self.state = NarwalState(
+            reads_dock_task_list=self.topic_prefix.lstrip("/")
+            in DOCK_TASK_LIST_PRODUCT_KEYS
+        )
         self.on_state_update: Callable[[NarwalState], None] | None = None
         self.on_display_map: Callable[[NarwalState], None] | None = None
         self.on_message: Callable[[NarwalMessage], None] | None = None
@@ -2033,6 +2038,10 @@ class NarwalClient:
                     or (
                         current_timer is not None
                         and current_timer is not timer_before_verification
+                    )
+                    or (
+                        refreshed
+                        and active_task in self.state.reported_dock_drying_tasks
                     )
                     or (
                         active_task == DOCK_TASK_DRY_MOP

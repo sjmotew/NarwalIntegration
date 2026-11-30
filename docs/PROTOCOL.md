@@ -798,6 +798,15 @@ on the dock. Field 11 flipped 2 → 1 on leaving and back to 2 on docking. The f
 not yet been seen locally. Whether other models agree is the open question; a Flow capture of
 the same four starts would settle it.
 
+**`base_status` field 46 lists the running tasks on the CX7.** `46.1` is one entry, or a list,
+of what the robot and dock have going. In an entry, `1` is a task number that rises with each
+task, and `2` is the kind in its own sub-field 1, repeated with a stage for a staged task.
+Kinds read on two units ([#171](https://github.com/sjmotew/NarwalIntegration/issues/171)):
+1 idle, 9 mop washing or drying, 12 emptying, 24 dust-cabinet disinfection (the robot's bin),
+25 dock dust-bag drying. The integration reads kinds 24 and 25 on the CX7, which sends no
+drying timers. Four dumps from one Flow 2, taken during washing and drying, carry no field 46
+([#128](https://github.com/sjmotew/NarwalIntegration/issues/128)).
+
 **Consumables — several, tracked together in
 [#79](https://github.com/sjmotew/NarwalIntegration/issues/79).**
 

@@ -65,6 +65,9 @@ _UNMAPPED_DOCK_DRYING_TIMER_PAIRS: tuple[tuple[str, str], ...] = (
     ("14", "15"),
     ("16", "17"),
 )
+#: Field 46 task kinds that are drying tasks. The app calls 24 "dust cabinet
+#: disinfection" (the robot's bin) and 25 the dock dust bag drying (#171).
+_DOCK_LIST_DRYING_KINDS = {24: DOCK_TASK_DRY_DUST_BIN, 25: DOCK_TASK_DRY_DOCK_BAG}
 
 
 @dataclass
@@ -472,6 +475,33 @@ def _has_unmapped_dock_drying_timer(decoded: dict[str, Any]) -> bool:
         if 0 < elapsed < target:
             return True
     return False
+
+
+def _listed_dock_drying_tasks(decoded: dict[str, Any]) -> frozenset[str]:
+    """Return the drying tasks named in base_status field 46.
+
+    ``46.1`` is the list of tasks the robot and dock have going. Each entry's
+    field 2 holds its kind in sub-field 1, as a list for a task with stages.
+    The decoder can split unlike entries across ``1-1``-style keys.
+    """
+    block = decoded.get("46")
+    if not isinstance(block, dict):
+        return frozenset()
+    entries: list[Any] = []
+    for key, value in block.items():
+        if key == "1" or key.startswith("1-"):
+            entries.extend(value if isinstance(value, list) else [value])
+    tasks: set[str] = set()
+    for entry in entries:
+        kind = entry.get("2") if isinstance(entry, dict) else None
+        if isinstance(kind, list):
+            kind = kind[0] if kind else None
+        if not isinstance(kind, dict):
+            continue
+        number = _optional_int(kind.get("1"))
+        if number in _DOCK_LIST_DRYING_KINDS:
+            tasks.add(_DOCK_LIST_DRYING_KINDS[number])
+    return frozenset(tasks)
 
 
 def _packed_varints(raw: bytes) -> list[int]:
@@ -968,6 +998,10 @@ class NarwalState:
     # a docked robot, so it cannot answer "does this model send timers at all?".
     has_sent_dock_drying_timers: bool = False
     has_unmapped_dock_drying_timer: bool = False
+    # Set by the client for models in DOCK_TASK_LIST_PRODUCT_KEYS.
+    reads_dock_task_list: bool = False
+    listed_drying_tasks: frozenset[str] = frozenset()
+    listed_drying_tasks_time: float = 0.0
     assumed_dock_task: str = ""
     assumed_dock_task_until: float = 0.0
     assumed_robot_clean_until: float = 0.0
@@ -1237,10 +1271,13 @@ class NarwalState:
         telemetry_tasks = set(self.telemetry_dock_task_keys)
         if not telemetry_tasks:
             return False
+        listed = self.reported_dock_drying_tasks
         return not (
             telemetry_tasks.issubset(_DOCK_DRYING_TASK_ORDER)
-            and self.has_recent_dock_drying_status
-            and all(self.dock_task_timer(task) is not None for task in telemetry_tasks)
+            and all(
+                task in listed or self.dock_task_timer(task) is not None
+                for task in telemetry_tasks
+            )
         )
 
     @property
@@ -1325,12 +1362,27 @@ class NarwalState:
     @property
     def telemetry_dock_drying_tasks(self) -> tuple[str, ...]:
         """Return active dock drying/disinfection tasks from telemetry only."""
+        listed = self.reported_dock_drying_tasks
         tasks = [
             task
             for task in _DOCK_DRYING_TASK_ORDER
-            if self.dock_task_timer(task) is not None
+            if self.dock_task_timer(task) is not None or task in listed
         ]
         return tuple(tasks)
+
+    @property
+    def reported_dock_drying_tasks(self) -> frozenset[str]:
+        """Return the drying tasks the robot's task list currently names."""
+        if (
+            not self.listed_drying_tasks
+            or time.monotonic() - self.listed_drying_tasks_time
+            > _DOCK_DRYING_STATUS_TTL
+        ):
+            return frozenset()
+        # As for a timer: the robot's bin can only be dried on the dock.
+        if self.has_dock_presence_signal or self.is_docked:
+            return self.listed_drying_tasks
+        return self.listed_drying_tasks - {DOCK_TASK_DRY_DUST_BIN}
 
     @property
     def assumed_active_dock_task(self) -> str | None:
@@ -1809,6 +1861,10 @@ class NarwalState:
 
         Note: field 32 mirrors field 3 exactly (redundant).
         """
+        # A full status without field 46 lists nothing, so it clears too.
+        if self.reads_dock_task_list and "3" in decoded:
+            self.listed_drying_tasks = _listed_dock_drying_tasks(decoded)
+            self.listed_drying_tasks_time = time.monotonic()
         had_active_task_context = (
             self.has_assumed_robot_clean
             or self.has_recent_active_working_status
