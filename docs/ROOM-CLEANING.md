@@ -77,7 +77,16 @@ So does `narwal.set_pending_profiles`, which is then checked against the map as 
 same floor it is applied, after a floor switch it is rejected as a whole, like any update whose
 map changed.
 
-Listing the saved maps, switching floors from Home Assistant and an area mapping per floor are
+The area mapping belongs to one floor, so a floor switch alone raises no *segments changed*
+repair. The integration remembers the ids of the maps that have shown the mapped rooms. When the
+rooms differ under another id, it reads the robot's saved-map list: if the mapped map is still
+there, this is another floor and the mapping is left alone; if it is gone, as after a remap, the
+repair is raised. Rooms edited on the mapped map raise it as before. If the list cannot be read,
+nothing is raised and it is asked again later. The repair is also raised when no map has matched
+the mapping yet, for instance on the first start after an update made while the robot is on
+another floor: do not confirm it there.
+
+Showing the saved maps, switching floors from Home Assistant and an area mapping per floor are
 not there yet ([#43](https://github.com/sjmotew/NarwalIntegration/issues/43)).
 
 ## Per-room profiles and the dashboard

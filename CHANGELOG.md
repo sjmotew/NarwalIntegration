@@ -11,6 +11,8 @@ change that can alter the behaviour of an existing automation or dashboard.
 
 ## [v1.0.13] — unreleased
 
+- **Fixed:** switching floors in the Narwal app no longer raises the *segments changed* repair, whose confirmation replaced the area mapping with the other floor's rooms. The integration remembers which map the mapping belongs to; when the rooms differ under another map id it reads the robot's saved-map list and raises the repair only if the mapped map is gone, as after a remap. Rooms edited on the mapped map still raise it.
+
 - **Changed:** the minimum Home Assistant version is now 2026.3.0 (previously declared as 2025.1.0), the release that introduced the area mapping. HACS will not install this version on an older Home Assistant ([#178](https://github.com/sjmotew/NarwalIntegration/pull/178)).
 
 - **Fixed:** on a robot that sends no dock drying timers (seen on two Freo Z Ultra / CX7 units), dock drying after a finished task no longer locks the clean settings, room switches and dock task switches. Which drying task is running is still not identified, so no switch shows it as on and Home Assistant cannot stop it ([#172](https://github.com/sjmotew/NarwalIntegration/pull/172); [#171](https://github.com/sjmotew/NarwalIntegration/issues/171), @mjsarfatti, @pdb0102).

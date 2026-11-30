@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -31,6 +33,7 @@ from .const import (
     normalize_fan_level_for_model,
 )
 from .coordinator import (
+    ACTIVE_MAP_FETCH_ERRORS,
     NarwalCoordinator,
     can_edit_pending_clean_settings,
     can_locate_robot,
@@ -43,12 +46,17 @@ from .coordinator import (
     clean_setting_applies_to_mode,
     is_live_clean_setting_available,
 )
-from .dock_tasks import ROBOT_RETURN_COMPATIBLE_DOCK_TASKS
+from .dock_tasks import ROBOT_RETURN_COMPATIBLE_DOCK_TASKS, is_clean_session_context
 from .entity import NarwalEntity
-from .narwal_client import CommandResult, FanLevel, WorkingStatus
+from .narwal_client import CommandResult, FanLevel, NarwalCommandError, WorkingStatus
 from .narwal_client.const import ACTIVE_CLEANING_STATUSES, fan_level_for_live_command
 
 _LOGGER = logging.getLogger(__name__)
+
+#: Seconds before an unanswered saved-map list is asked for again.
+SAVED_MAPS_RETRY_INTERVAL = 300.0
+#: Seconds an "another floor" answer holds; the mapped map may be deleted later.
+SAVED_MAPS_RECHECK_INTERVAL = 3600.0
 
 
 @dataclass(frozen=True)
@@ -57,10 +65,31 @@ class FanSettingRestoreData(ExtraStoredData):
 
     value: int
     version: int = 1
+    #: The rooms of the saved area mapping and the maps that have shown them.
+    mapped_segments: frozenset[tuple[str, str]] = frozenset()
+    mapped_map_ids: frozenset[int] = frozenset()
 
-    def as_dict(self) -> dict[str, int]:
+    def as_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable representation."""
-        return {"version": self.version, "value": self.value}
+        data: dict[str, Any] = {"version": self.version, "value": self.value}
+        if self.mapped_map_ids:
+            data["mapped_segments"] = sorted(map(list, self.mapped_segments))
+            data["mapped_map_ids"] = sorted(self.mapped_map_ids)
+        return data
+
+
+def _restored_mapping(
+    data: dict[str, Any],
+) -> tuple[frozenset[tuple[str, str]], frozenset[int]]:
+    """Return the stored mapping rooms and map ids, or nothing if malformed."""
+    try:
+        segments = frozenset(
+            (str(room_id), str(name)) for room_id, name in data["mapped_segments"]
+        )
+        map_ids = frozenset(int(map_id) for map_id in data["mapped_map_ids"])
+    except (KeyError, TypeError, ValueError):
+        return frozenset(), frozenset()
+    return segments, map_ids
 
 
 WORKING_STATUS_TO_ACTIVITY: dict[WorkingStatus, VacuumActivity] = {
@@ -220,6 +249,14 @@ class NarwalVacuum(NarwalEntity, RestoreEntity, StateVacuumEntity):
 
     _attr_translation_key = "vacuum"
 
+    # Which maps the area mapping belongs to; see _check_segment_changes.
+    _mapped_segments: frozenset[tuple[str, str]] = frozenset()
+    _mapped_map_ids: frozenset[int] = frozenset()
+    # The mismatch the saved-map list was last asked about.
+    _saved_maps_key: tuple | None = None
+    _saved_maps_retry_at: float = 0.0
+    _saved_maps_task: asyncio.Task[None] | None = None
+
     def __init__(self, coordinator: NarwalCoordinator) -> None:
         """Initialize the vacuum entity."""
         super().__init__(coordinator)
@@ -233,6 +270,7 @@ class NarwalVacuum(NarwalEntity, RestoreEntity, StateVacuumEntity):
         extra = await self.async_get_last_extra_data()
         if extra is not None:
             data = extra.as_dict()
+            self._mapped_segments, self._mapped_map_ids = _restored_mapping(data)
             raw_value = data.get("value")
             values = {int(value): value for value in FanLevel}
             if (
@@ -391,7 +429,11 @@ class NarwalVacuum(NarwalEntity, RestoreEntity, StateVacuumEntity):
     @property
     def extra_restore_state_data(self) -> ExtraStoredData:
         """Return pending suction independently of its displayed active value."""
-        return FanSettingRestoreData(value=int(self.coordinator.clean_settings.fan))
+        return FanSettingRestoreData(
+            value=int(self.coordinator.clean_settings.fan),
+            mapped_segments=self._mapped_segments,
+            mapped_map_ids=self._mapped_map_ids,
+        )
 
     @property
     def activity(self) -> VacuumActivity:
@@ -853,23 +895,58 @@ class NarwalVacuum(NarwalEntity, RestoreEntity, StateVacuumEntity):
         Compares current room data against last_seen_segments (managed by HA).
         If rooms have changed (added, removed, or renamed), creates a repair
         issue so the user can update their segment-to-area mappings.
+
+        The mapping belongs to one floor, and confirming the repair on another
+        replaces it. So the ids of the maps that have shown the mapped rooms are
+        remembered. Different rooms under another id are either a floor switched
+        in the app or the mapped map saved under a new id, which only the
+        robot's list of saved maps can tell apart. With nothing to compare (no
+        map has matched yet) the repair is raised.
         """
+        comparison = self._segment_comparison()
+        if comparison is None:
+            return
+        last_set, current_set, map_id = comparison
+        if last_set != self._mapped_segments:
+            # The mapping was saved again: forget where the old one belonged.
+            self._mapped_segments = last_set
+            self._mapped_map_ids = frozenset()
+        if current_set == last_set:
+            if map_id:
+                self._mapped_map_ids |= {map_id}
+            self._last_reported_segment_signature = None
+            self._saved_maps_key = None
+            return
+        if map_id and self._mapped_map_ids and map_id not in self._mapped_map_ids:
+            self._request_saved_maps_check(comparison)
+            return
+        self._report_segment_change(last_set, current_set)
+
+    def _segment_comparison(
+        self,
+    ) -> tuple[frozenset[tuple[str, str]], frozenset[tuple[str, str]], int] | None:
+        """Return the mapped rooms, the held map's rooms and its id."""
         last = getattr(self, "last_seen_segments", None)
         if last is None:
-            return  # No mapping configured yet
+            return None  # No mapping configured yet
         state = self.coordinator.data
         if state is None or state.map_data is None:
-            return
-        current_set = {
+            return None
+        current_set = frozenset(
             (str(r.room_id), r.display_name)
             for r in state.map_data.rooms
             if r.room_id > 0
-        }
-        last_set = {(s.id, s.name) for s in last}
-        if current_set == last_set:
-            self._last_reported_segment_signature = None
-            return
-        signature = (frozenset(last_set), frozenset(current_set))
+        )
+        last_set = frozenset((s.id, s.name) for s in last)
+        return last_set, current_set, state.map_data.map_id
+
+    def _report_segment_change(
+        self,
+        last_set: frozenset[tuple[str, str]],
+        current_set: frozenset[tuple[str, str]],
+    ) -> None:
+        """Raise the repair once for one mismatch."""
+        signature = (last_set, current_set)
         if signature == self._last_reported_segment_signature:
             return
         self._last_reported_segment_signature = signature
@@ -878,3 +955,50 @@ class NarwalVacuum(NarwalEntity, RestoreEntity, StateVacuumEntity):
             len(last_set), len(current_set),
         )
         self.async_create_segments_issue()
+
+    def _request_saved_maps_check(self, comparison: tuple) -> None:
+        """Ask once per mismatch whether the mapped map is still saved."""
+        if self._saved_maps_task is not None and not self._saved_maps_task.done():
+            return
+        if (
+            comparison == self._saved_maps_key
+            and time.monotonic() < self._saved_maps_retry_at
+        ):
+            return
+        if is_clean_session_context(self.coordinator.client.state):
+            return  # No request into a task; a later update asks.
+        self._saved_maps_key = comparison
+        self._saved_maps_retry_at = float("inf")
+        self._saved_maps_task = self.coordinator.config_entry.async_create_background_task(
+            self.hass,
+            self._async_check_saved_maps(comparison),
+            "narwal_saved_maps_check",
+        )
+
+    async def _async_check_saved_maps(self, comparison: tuple) -> None:
+        """Raise the repair only if no map the mapping belongs to is left."""
+        mapped_ids = self._mapped_map_ids
+        last_set, current_set, map_id = comparison
+        try:
+            saved_ids = await self.coordinator.client.fetch_saved_map_ids()
+            if map_id not in saved_ids:
+                raise NarwalCommandError("the active map is not in the saved list")
+        except ACTIVE_MAP_FETCH_ERRORS as err:
+            # Unknown is not "gone": the repair's default action drops a mapping.
+            self._saved_maps_retry_at = time.monotonic() + SAVED_MAPS_RETRY_INTERVAL
+            _LOGGER.info(
+                "Rooms differ from the area mapping, but the saved maps could not "
+                "be read (%s); asking again later",
+                err,
+            )
+            return
+        if self._segment_comparison() != comparison:
+            self._saved_maps_key = None  # Outdated: ask again if it comes back.
+            return
+        if mapped_ids & saved_ids:
+            self._saved_maps_retry_at = time.monotonic() + SAVED_MAPS_RECHECK_INTERVAL
+            _LOGGER.debug(
+                "Map %d is another floor; the area mapping is kept", map_id
+            )
+            return
+        self._report_segment_change(last_set, current_set)

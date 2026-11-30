@@ -3485,3 +3485,44 @@ class TestFeatureListPacking:
         """An unexpected key cannot blank the whole feature list."""
         client = self._client_answering({"1": 1, "not_a_field": 2})
         assert await client.get_feature_list() == {1: 1}
+
+
+class TestFetchSavedMapIds:
+    """The saved-map list tells a floor switch from a replaced map."""
+
+    @staticmethod
+    def _client(data: dict, result_code: int = 1) -> NarwalClient:
+        client = NarwalClient(host="127.0.0.1", device_id="dev")
+        client.get_all_maps = AsyncMock(
+            return_value=CommandResponse(result_code=result_code, data=data)
+        )
+        return client
+
+    @pytest.mark.parametrize(
+        ("data", "expected"),
+        [
+            ({"1": 1, "2": {"1": 2, "34": 5}}, {2}),
+            ({"1": 1, "2": [{"1": 2}, {"1": 7}]}, {2, 7}),
+            ({"1": 1, "2-1": {"1": 7}, "2-2": [{"1": 2}]}, {2, 7}),
+        ],
+        ids=["one map", "several maps", "split typedefs"],
+    )
+    async def test_reads_the_ids(self, data: dict, expected: set[int]) -> None:
+        assert await self._client(data).fetch_saved_map_ids() == expected
+
+    @pytest.mark.parametrize(
+        ("data", "result_code"),
+        [
+            ({"1": 2}, 2),
+            ({"1": 1}, 1),
+            ({"1": 1, "2": [{"34": 5}, b"x"]}, 1),
+            ({"1": 1, "2": [{"1": 7}, {"34": 5}]}, 1),
+            ({"1": 1, "2": [{"1": 7}, {"1": 0}]}, 1),
+        ],
+        ids=["refused", "no entries", "no ids", "one entry without id", "id zero"],
+    )
+    async def test_an_unusable_answer_raises(
+        self, data: dict, result_code: int
+    ) -> None:
+        with pytest.raises(NarwalCommandError):
+            await self._client(data, result_code).fetch_saved_map_ids()
