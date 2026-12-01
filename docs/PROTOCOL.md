@@ -353,9 +353,10 @@ Field names from the decompiled `BuilderInfo`; values live-validated where noted
 | 35 | Station bag health %, float32 — *absent on AX12 v01.08.03.07* |
 | 36 | Station bag health reset time (Unix seconds) — **unverified** |
 | 38 | **Disputed** — `100` on every observation. Read as battery *design capacity* in one place and as curing-agent consumption % in another; see §11 |
-| 39 | Station bag state (enum) |
-| 41 | Detergent remaining % (`heavyDetergentRemainPercent`) — **unverified**, `100` on every observation; see §11 |
+| 39 | Station bag state (enum) — read `1` on a Flow 2 whose bag was reported full; see below |
+| 41 | Detergent remaining % (`heavyDetergentRemainPercent`) — **not the level on a Flow 2**: `100` with the bottle empty; see below |
 | 47 | Charging status (enum) |
+| 48 | Running tasks, on a Flow and a Flow 2; see below |
 
 Fields 20/21/35/36/38/39/41 are the consumables group — see [Consumables and station wear](#consumables-and-station-wear).
 
@@ -368,7 +369,24 @@ Field 3 sub-fields:
 | 3.7 | `1` = returning to dock |
 | 3.10 | Dock sub-state (1 = docked, 2 = docking) |
 | 3.12 | Dock activity (2, 6 observed) |
-| 3.18 | Purpose unknown; `1` on CX7, where it is one of only two sub-fields present |
+| 3.18 | `4` = dust-bag drying on a Flow 2 (§11); `1` on CX7, where it is one of only two sub-fields present |
+
+**Field 48 is a task list.** `48.1` is one entry, or a list. The number of an entry's
+sub-field names the task: `5` clean, `10` dust-bag drying, `14` dust-cabinet disinfection,
+`15` mop drying. `1: 1` marks a paused task, with a reason code in `2.1`. Reason `1` was a
+pause from the user on a Flow (fw v01.09.06.07). A Flow 2 held dust-bag drying paused with
+reason `3`, the app showing "Dust bag drying paused"
+([#128](https://github.com/sjmotew/NarwalIntegration/issues/128)); what `3` means is unknown.
+This project first read that paused entry as a detergent alert, which was wrong.
+
+**Tank, bag and detergent readings on a Flow 2**
+([#128](https://github.com/sjmotew/NarwalIntegration/issues/128), fw v01.09.09.05 to
+v01.10.31.07). Fields 39 and 41 read `1` and `100` with the dock bag reported full and the
+detergent bottle empty. Fields 23, 24, 39 and 41 did not move in downloads taken during
+washing, drying and charging. Field 24 does report the sewage tank: `2` = full or removed.
+No bag-full or detergent reading is known on the local connection. With the clean-water tank
+removed, field 23 stayed `1` while docked and idle; one owner saw the clean-water sensor
+report a problem for a moment as a clean started, which no download has captured.
 
 **On the CX7 this message is close to useless as a state signal.** Field 3 is exactly
 `{1: 19, 18: 1}` — none of 3.2, 3.7, 3.10 or 3.12 exist — and it did not change across 40 s
@@ -805,8 +823,9 @@ the same four starts would settle it.
   describes it as battery design capacity in one place and curing-agent consumption % in
   another. Both survive the data; one is wrong.
 - *Is field 41 really detergent remaining?* The name `heavyDetergentRemainPercent` comes from
-  the decompiled app. It has only ever been observed as `100`, on a robot whose battery also
-  reads `100`. A capture taken side by side with a visibly low cartridge settles it.
+  the decompiled app. It has only ever been observed as `100`, and a Flow 2 with an empty
+  bottle still reads `100` (§7), so not on that model. A capture from another model with a
+  visibly low cartridge would settle the rest.
 - *Are per-consumable life percentages truly cloud-only?* The app shows them; no local topic
   has produced them. The claim is inherited, not tested.
 - *Which models send fields 21 and 35?* Absent on AX12 v01.08.03.07. One data point is not a

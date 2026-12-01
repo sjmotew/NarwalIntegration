@@ -70,7 +70,7 @@ The last hardcoded English names, the two map cameras, the dock device, the lega
 
 - [#103](https://github.com/sjmotew/NarwalIntegration/pull/103) (native trail across room handoffs, [#123](https://github.com/sjmotew/NarwalIntegration/issues/123)) stays open. Two full cleans on the project's Flow with continuous telemetry show no `TASK_COMPLETED` between rooms and no trail reset; the fix waits for a capture from a robot where the reset happens.
 - [#127](https://github.com/sjmotew/NarwalIntegration/pull/127) from [@jarostrug](https://github.com/jarostrug) ([#119](https://github.com/sjmotew/NarwalIntegration/issues/119)) now conflicts with master and was taken off this release; it returns when rebased.
-- [#128](https://github.com/sjmotew/NarwalIntegration/issues/128) — the Flow 2 detergent alert is a separate record in field 48 that clears after a refill; the clean-water tank still has no local signal while docked.
+- [#128](https://github.com/sjmotew/NarwalIntegration/issues/128) — **correction:** the field 48 record first listed here as the Flow 2 detergent alert is the paused dust-bag drying. No local detergent reading is known; see [PROTOCOL.md](PROTOCOL.md#7-status-broadcasts). The clean-water tank still has no local signal while docked and idle.
 - The two Home Assistant deprecation warnings (`via_device`, `async_get_device`) remain; both stop working in HA 2027.8, and the new CI job will flag the day they are fixed.
 
 ## Thanks
