@@ -18,6 +18,7 @@ from custom_components.narwal.camera import (  # noqa: E402
     _MAP_CARD_ATTRIBUTES,
     _PATH_ATTRIBUTE_MAX_POINTS,
     NarwalMapCamera,
+    _build_rooms_attribute,
 )
 from custom_components.narwal.const import CONF_SHOW_ROOM_LABELS  # noqa: E402
 from narwal_client.const import WorkingStatus  # noqa: E402
@@ -495,7 +496,7 @@ def test_build_rooms_attribute_computes_true_extents_and_handles_duplicate_names
         ],
     )
 
-    rooms = NarwalMapCamera._build_rooms_attribute(static_map)
+    rooms = _build_rooms_attribute(static_map)
 
     assert set(rooms) == {1, 2}
     assert rooms[1] == {

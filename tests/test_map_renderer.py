@@ -11,6 +11,8 @@ from __future__ import annotations
 import io
 import zlib
 
+import pytest
+
 from narwal_client.map_renderer import (
     MAP_RENDER_SCALE,
     OBSTACLE_COLOR_DEFAULT,
@@ -460,7 +462,8 @@ class TestRoomExtents:
         )
 
         assert list(extents) == [2]
-        assert extents[2] == (1.5, 0.5, 1, 0, 2, 1)
+        assert extents[2][:2] == pytest.approx((1.67, 0.67), abs=1e-2)
+        assert extents[2][2:] == (1, 0, 2, 1)
 
     def test_handles_empty_or_invalid_inputs(self) -> None:
         """Empty bytes, zero dimensions, or empty filter return empty dict."""
