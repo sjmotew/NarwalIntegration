@@ -2,10 +2,11 @@
 
 ``narwal/trajectory`` returns the trail of the current clean as data: grid
 points converted the way the map camera converts them, from the coordinator's
-retained trail, every retained point included. The
-camera's ``path`` attribute carries a copy decimated to 400 points, because
-attributes go to every frontend on every frame; a client that draws the route
-itself asks for the full trail, and while polling sends the signature it holds
+retained trail, at most 10,000 points (older points thinned evenly, the latest
+kept whole, breaks kept). The camera's ``path`` attribute carries a copy
+decimated to 400 points, because attributes go to every frontend on every
+frame; a client that draws the route itself asks for this command, and while
+polling sends the signature it holds
 so an unchanged trail is not sent again.
 
 ``narwal/active_map`` asks the robot which map is active now and answers its
@@ -302,7 +303,7 @@ async def ws_trajectory(
     static_map = state.map_data
     signature = trail_signature(static_map, state.map_display_data)
     if signature is not None and static_map is not None and msg.get("signature") == signature:
-        # The client holds these points already: skip the decode and the ~270 KB.
+        # The client holds these points already: skip the decode and up to ~107 KB.
         connection.send_result(
             msg["id"], unchanged_payload(entry_id, static_map, signature, options)
         )
