@@ -44,6 +44,51 @@ the robot follows the order you picked.
 > invalidates the mapping. The integration detects the change and raises a Home Assistant
 > repair issue so you know to redo it.
 
+## More than one floor
+
+The integration holds one map, the robot's *active* one. It is fetched at startup and by a
+clean start from Home Assistant (unless the rooms asked for are already known), and a floor
+switched in the Narwal app is found by the status poll: while the robot is on no task, the poll
+asks it for its active map every five to six minutes. When the answer is another map,
+
+- the camera, the room entities and the rooms that `narwal.clean_rooms` and `vacuum.clean_area`
+  resolve against follow it, also on a robot that sends the same creation time for every floor;
+- the trail and the last robot position of the previous floor leave the camera, which then
+  shows no trail until the next clean, also after switching back. The stored trail of the last
+  clean is not touched; as before, it is shown again after a Home Assistant start on the floor
+  it was recorded on.
+
+The robot is not asked while a task runs (cleaning, paused, returning, remapping), since the map
+is fixed for the duration of a task: a floor switched right before a clean that was started in
+the app is picked up when that clean has ended. Such a clean is drawn and saved on the map that
+was held when it began, so its trail can carry the wrong floor. That is why a floor switch only
+ever takes a trail off the camera and never brings one back.
+
+The poll never wakes the robot for this; a docked robot answers `get_map` the way it answers
+the status poll. A model that does not broadcast, such as the Freo Z Ultra, is not asked by the
+poll at all: its status does not say reliably whether a clean is running, so the question
+could reach it in the middle of one. For such a model nothing changes: its map is fetched at
+startup and by clean starts from Home Assistant, as before.
+
+The robot is asked under the lock a clean start takes, held while it is asked (at most 15 s,
+which includes the wait for a command that is already on its way) and for the swap. A
+`vacuum.start` that arrives meanwhile waits for it, as it would for another start.
+So does `narwal.set_pending_profiles`, which is then checked against the map as it is: on the
+same floor it is applied, after a floor switch it is rejected as a whole, like any update whose
+map changed.
+
+The area mapping belongs to one floor, so a floor switch alone raises no *segments changed*
+repair. The integration remembers the ids of the maps that have shown the mapped rooms. When the
+rooms differ under another id, it reads the robot's saved-map list: if the mapped map is still
+there, this is another floor and the mapping is left alone; if it is gone, as after a remap, the
+repair is raised. Rooms edited on the mapped map raise it as before. If the list cannot be read,
+nothing is raised and it is asked again later. The repair is also raised when no map has matched
+the mapping yet, for instance on the first start after an update made while the robot is on
+another floor: do not confirm it there.
+
+Showing the saved maps, switching floors from Home Assistant and an area mapping per floor are
+not there yet ([#43](https://github.com/sjmotew/NarwalIntegration/issues/43)).
+
 ## Per-room profiles and the dashboard
 
 v1.0.8 added per-room cleaning profiles: six selects and a switch **per room**, 168 entities
@@ -61,7 +106,16 @@ YAML into any sections-view dashboard. Needs the `state-switch` card from HACS.
 ## `narwal.clean_rooms`
 
 Start a room clean with stable service keys such as `vacuum_and_mop`, `wet`,
-`meticulous`, and `super_powerful`. `rooms` accepts robot room IDs or `"all"`.
+`meticulous`, and `super_powerful`. `rooms` accepts robot room IDs, exact room names
+(as shown on the map and on the room switches) or `"all"`, which is reserved: select a
+room actually named "All" by ID. In the UI, `areas` is a
+reorderable area picker and `all_rooms` (labelled "All rooms") a single checkbox that
+cleans every room. Use only one of `rooms`, `areas` and `all_rooms`; the action rejects
+a call that mixes them, since the editor can't grey the others out. Areas use the mapping
+in the vacuum entity's settings (the one `vacuum.clean_area` uses), and the action fails
+with a pointer to it when none is configured. An area missing from that mapping is
+skipped with a log warning; if none of the areas are mapped the action fails. The mapping
+is per map, so redo it for each floor.
 `passes` is a number from 1 to 3. This service sends a clean command; it does not
 use the saved per-room profiles. Use `vacuum.start` to apply those profiles and
 the saved room selection.

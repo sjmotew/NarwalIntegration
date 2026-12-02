@@ -312,6 +312,12 @@ class NarwalConnectionError(Exception):
     """Raised when connection to the vacuum fails."""
 
 
+#: Largest message accepted from the robot. The saved-map list carries every
+#: map (about 120 KB for one on a Flow) and would pass the library's 1 MiB
+#: default, which closes the socket, on a robot with several large maps.
+MAX_MESSAGE_BYTES = 8 * 1024 * 1024
+
+
 class NarwalCommandError(Exception):
     """Raised when a command fails or times out."""
 
@@ -493,7 +499,10 @@ class NarwalClient:
         """
         try:
             ws = await websockets.connect(
-                self.url, ping_interval=30, ping_timeout=10
+                self.url,
+                ping_interval=30,
+                ping_timeout=10,
+                max_size=MAX_MESSAGE_BYTES,
             )
             self._fail_pending_responses("WebSocket connection replaced")
             self._ws = ws
@@ -2255,8 +2264,12 @@ class NarwalClient:
         self.state.update_from_consumable_info(resp.data)
         return resp
 
-    async def get_map(self) -> MapData:
-        """Download the full map data."""
+    async def fetch_map(self) -> MapData:
+        """Download the full map data without storing it.
+
+        For a caller that has more to do before the map may replace the held
+        one; ``get_map`` stores it at once.
+        """
         resp = await self.send_command(TOPIC_CMD_GET_MAP, timeout=15.0)
         if not resp.accepted:
             raise NarwalCommandError(
@@ -2265,12 +2278,42 @@ class NarwalClient:
         map_data = MapData.from_response(resp.data)
         if not map_data.map_id:
             raise NarwalCommandError("get_map response did not contain an active map")
+        return map_data
+
+    async def get_map(self) -> MapData:
+        """Download the full map data and make it the client's map."""
+        map_data = await self.fetch_map()
         self.state.map_data = map_data
         return map_data
 
     async def get_all_maps(self) -> CommandResponse:
         """Download all saved/reduced maps."""
         return await self.send_command(TOPIC_CMD_GET_ALL_MAPS, timeout=15.0)
+
+    async def fetch_saved_map_ids(self) -> frozenset[int]:
+        """Return the ids of the maps the robot has saved.
+
+        Field 2 holds one entry per map, each with its id in field 1. A single
+        saved map decodes as a dict (seen on a Flow), several as a list; the
+        decoder can also split unlike entries across ``2-1``-style keys. An
+        answer with no entry, or with any entry lacking a usable id, raises: a
+        missing id would read as a deleted map.
+        """
+        resp = await self.get_all_maps()
+        if not resp.accepted:
+            raise NarwalCommandError(
+                f"get_all_reduced_maps failed with code {resp.result_code}"
+            )
+        entries: list[Any] = []
+        for key, value in resp.data.items():
+            if key == "2" or key.startswith("2-"):
+                entries.extend(value if isinstance(value, list) else [value])
+        ids = [
+            entry.get("1") if isinstance(entry, dict) else None for entry in entries
+        ]
+        if not ids or not all(isinstance(map_id, int) and map_id > 0 for map_id in ids):
+            raise NarwalCommandError("get_all_reduced_maps reply has unreadable maps")
+        return frozenset(ids)
 
     async def take_picture(self) -> bytes | None:
         """Capture a photo from the robot's camera.

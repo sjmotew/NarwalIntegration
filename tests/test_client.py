@@ -1183,6 +1183,34 @@ class TestWholeHouseStart:
         mock_send.assert_awaited_once()
 
     @pytest.mark.asyncio
+    async def test_fetch_map_returns_the_map_without_storing_it(self) -> None:
+        """A caller with more to do before the swap gets the map and nothing changes."""
+        client = self._connected_client()
+        cached = MapData(map_id=7, rooms=[RoomInfo(room_id=2)])
+        client.state.map_data = cached
+
+        with patch.object(client, "send_command", new_callable=AsyncMock) as mock_send:
+            mock_send.return_value = CommandResponse(data={"2": {"1": 8, "4": 30, "5": 20}})
+            fetched = await client.fetch_map()
+
+        assert (fetched.map_id, fetched.width, fetched.height) == (8, 30, 20)
+        assert client.state.map_data is cached
+        mock_send.assert_awaited_once_with(TOPIC_CMD_GET_MAP, timeout=15.0)
+
+    @pytest.mark.asyncio
+    async def test_get_map_stores_the_fetched_map(self) -> None:
+        client = self._connected_client()
+        client.state.map_data = MapData(map_id=7, rooms=[RoomInfo(room_id=2)])
+
+        with patch.object(client, "send_command", new_callable=AsyncMock) as mock_send:
+            mock_send.return_value = CommandResponse(data={"2": {"1": 8, "4": 30, "5": 20}})
+            fetched = await client.get_map()
+
+        assert fetched.map_id == 8
+        assert client.state.map_data is fetched
+        mock_send.assert_awaited_once_with(TOPIC_CMD_GET_MAP, timeout=15.0)
+
+    @pytest.mark.asyncio
     async def test_get_map_rejection_preserves_cache_but_raises(self) -> None:
         """A rejected refresh leaves display data intact but fails validation."""
         client = self._connected_client()
@@ -3457,3 +3485,44 @@ class TestFeatureListPacking:
         """An unexpected key cannot blank the whole feature list."""
         client = self._client_answering({"1": 1, "not_a_field": 2})
         assert await client.get_feature_list() == {1: 1}
+
+
+class TestFetchSavedMapIds:
+    """The saved-map list tells a floor switch from a replaced map."""
+
+    @staticmethod
+    def _client(data: dict, result_code: int = 1) -> NarwalClient:
+        client = NarwalClient(host="127.0.0.1", device_id="dev")
+        client.get_all_maps = AsyncMock(
+            return_value=CommandResponse(result_code=result_code, data=data)
+        )
+        return client
+
+    @pytest.mark.parametrize(
+        ("data", "expected"),
+        [
+            ({"1": 1, "2": {"1": 2, "34": 5}}, {2}),
+            ({"1": 1, "2": [{"1": 2}, {"1": 7}]}, {2, 7}),
+            ({"1": 1, "2-1": {"1": 7}, "2-2": [{"1": 2}]}, {2, 7}),
+        ],
+        ids=["one map", "several maps", "split typedefs"],
+    )
+    async def test_reads_the_ids(self, data: dict, expected: set[int]) -> None:
+        assert await self._client(data).fetch_saved_map_ids() == expected
+
+    @pytest.mark.parametrize(
+        ("data", "result_code"),
+        [
+            ({"1": 2}, 2),
+            ({"1": 1}, 1),
+            ({"1": 1, "2": [{"34": 5}, b"x"]}, 1),
+            ({"1": 1, "2": [{"1": 7}, {"34": 5}]}, 1),
+            ({"1": 1, "2": [{"1": 7}, {"1": 0}]}, 1),
+        ],
+        ids=["refused", "no entries", "no ids", "one entry without id", "id zero"],
+    )
+    async def test_an_unusable_answer_raises(
+        self, data: dict, result_code: int
+    ) -> None:
+        with pytest.raises(NarwalCommandError):
+            await self._client(data, result_code).fetch_saved_map_ids()

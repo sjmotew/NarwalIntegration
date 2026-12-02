@@ -33,7 +33,7 @@ Another model? Run `nmap -p 9002 <vacuum-ip>`; if the port is open, [open an iss
 
 ## Installation
 
-Requires Home Assistant 2025.1 or newer and port 9002 reachable from Home Assistant to the robot.
+Requires Home Assistant 2026.3 or newer and port 9002 reachable from Home Assistant to the robot.
 
 **HACS:** HACS → ⋮ → **Custom repositories** → add `https://github.com/sjmotew/NarwalIntegration`
 as *Integration* → download **Narwal Flow Robot Vacuum** → restart Home Assistant.
@@ -70,7 +70,7 @@ to a report: [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 | [CHANGELOG.md](CHANGELOG.md) | Every release, newest first, breaking changes flagged |
 | [docs/SETUP.md](docs/SETUP.md) | Discovery, VLANs, the CX7 Device ID |
 | [docs/ROOM-CLEANING.md](docs/ROOM-CLEANING.md) | Area mapping, per-room profiles, actions, automation example |
-| [docs/MAP-CARD.md](docs/MAP-CARD.md) | Map camera attributes and the full-trail websocket command for dashboard cards |
+| [docs/MAP-CARD.md](docs/MAP-CARD.md) | Map camera attributes and the websocket commands for dashboard cards (full trail, active map) |
 | [docs/MODELS.md](docs/MODELS.md) | Compatibility evidence per model |
 | [docs/SEND-COMMAND.md](docs/SEND-COMMAND.md) | Raw topics for settings with no entity |
 | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) | Quick fixes, limitations, diagnostics |
