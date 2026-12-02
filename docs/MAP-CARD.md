@@ -21,7 +21,9 @@ read from a camera. These attributes change with every frame and are excluded fr
 card that draws the route itself can ask for the full trail with the websocket command
 `narwal/trajectory`. It returns the trail as grid points converted the way the camera converts
 them, in the same coordinates as the attributes above. The camera caps a frame at 50,000 points,
-breaks included; this command converts every retained point.
+breaks included; this command returns at most 10,000, thinned the same way. Trails measured so far
+grow by about 40 points per square metre cleaned, so a clean of up to about 250 m² comes back
+whole ([#177](https://github.com/sjmotew/NarwalIntegration/issues/177)).
 
 ```json
 {"type": "narwal/trajectory", "entity_id": "camera.<robot>_map"}
@@ -52,7 +54,7 @@ The result:
 | `rotation`, `zoom` | `0`/`90`/`180`/`270`, `1.0`-`2.0` | The camera's view options, to place the points on its image |
 | `signature` | list of integers or `null` | Identifies these points, trail and map together; send it back unchanged, `null` included. `null` when there is no trail or the map is not drawable; a trail that lies entirely off the map has a signature and `count` `0` |
 | `unchanged` | boolean | `true` when the request's `signature` is the current one; `count`, `x` and `y` are then left out |
-| `count` | integer | Number of points, breaks included. Every retained point is converted, none is decimated, so `count` can exceed the trail's 50,000-point cap: each break and each place where the route leaves the map adds a `NaN` pair (moves under a quarter grid cell are dropped). Size buffers on `count` |
+| `count` | integer | Number of points, breaks included. A longer trail is thinned evenly to 10,000 points with the latest 200 in full; every break is kept, so `count` can exceed 10,000 by one per break. Each break and each place where the route leaves the map is a `NaN` pair (moves under a quarter grid cell are dropped). Size buffers on `count` |
 | `x`, `y` | base64 | `count` little-endian float32 values each; a `NaN` pair marks a break in the route |
 
 A card that polls sends the `signature` of the points it holds. While it is current, the answer

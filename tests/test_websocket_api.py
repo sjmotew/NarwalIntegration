@@ -21,7 +21,9 @@ from custom_components.narwal.const import (  # noqa: E402
     CONF_MAP_ROTATION,
     CONF_MAP_ZOOM,
     DOMAIN,
+    NATIVE_TRAJECTORY_ANSWER_MAX_POINTS,
     NATIVE_TRAJECTORY_MAX_POINTS,
+    NATIVE_TRAJECTORY_RECENT_TAIL_POINTS,
 )
 from custom_components.narwal.websocket_api import (  # noqa: E402
     ANSWER_VERSION,
@@ -212,24 +214,19 @@ def test_payload_points_are_the_ones_the_camera_draws() -> None:
 
 
 def test_payload_is_not_decimated_like_the_path_attribute() -> None:
-    """The full trail comes back, not the 400-point copy of the camera attribute."""
-    count = 2_000
+    """A trail up to the bound comes back whole, not as the 400-point attribute copy."""
+    count = NATIVE_TRAJECTORY_ANSWER_MAX_POINTS
     static_map = MapData(map_id=2, width=count + 10, height=10, compressed_map=b"\x01")
     display = _display([float(i) for i in range(count)], [1.0] * count)
 
     answer = trajectory_payload("e1", static_map, display, {})
 
     assert answer["count"] == count
-    assert _unpack(answer["x"])[-1] == float(count - 1)
-    assert count < NATIVE_TRAJECTORY_MAX_POINTS
+    assert _unpack(answer["x"]) == [float(i) for i in range(count)]
 
 
-def test_payload_keeps_every_point_of_a_full_trail() -> None:
-    """A trail at the retention cap keeps all its points although breaks add NaN pairs.
-
-    The coordinator caps the retained trail; capping again on the trail plus
-    its break markers would decimate the prefix and drop real points.
-    """
+def test_payload_thins_a_full_trail_to_the_bound() -> None:
+    """A trail at the retention cap is thinned evenly; every break and the tail stay (#177)."""
     count = NATIVE_TRAJECTORY_MAX_POINTS
     static_map = MapData(map_id=2, width=count + 10, height=10, compressed_map=b"\x01")
     breaks = (10_000, 20_000, 30_000)
@@ -239,8 +236,17 @@ def test_payload_keeps_every_point_of_a_full_trail() -> None:
 
     xs = _unpack(answer["x"])
     real = [x for x in xs if not math.isnan(x)]
-    assert real == [float(i) for i in range(count)]
-    assert answer["count"] == count + len(breaks) == len(xs)
+    assert answer["count"] == len(xs) <= NATIVE_TRAJECTORY_ANSWER_MAX_POINTS + len(breaks)
+    assert len(xs) - len(real) == len(breaks)
+    assert len(real) >= NATIVE_TRAJECTORY_ANSWER_MAX_POINTS - len(breaks)
+    assert real == sorted(set(real))
+    assert real[0] == 0.0
+    tail = [float(i) for i in range(count - NATIVE_TRAJECTORY_RECENT_TAIL_POINTS, count)]
+    assert real[-NATIVE_TRAJECTORY_RECENT_TAIL_POINTS:] == tail
+    for index in breaks:
+        # Each break still sits between the points on either side of it.
+        position = xs.index(next(x for x in real if x >= index))
+        assert math.isnan(xs[position - 1])
 
 
 def test_pack_is_little_endian_float32() -> None:

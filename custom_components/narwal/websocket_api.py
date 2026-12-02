@@ -33,7 +33,7 @@ from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
 
-from .const import DOMAIN
+from .const import DOMAIN, NATIVE_TRAJECTORY_ANSWER_MAX_POINTS
 from .coordinator import ActiveMapError
 from .map_geometry import (
     map_is_drawable,
@@ -262,11 +262,12 @@ def trajectory_payload(
     answer.update(count=0, x="", y="")
     if signature is None or static_map is None or display is None:
         return answer
-    render_points = display.trajectory_render_points()
-    # The coordinator caps the retained trail already; capping again here would
-    # count the inserted break pairs and drop real points from a full trail.
+    # A long clean is thinned evenly to the bound, the recent tail in full and
+    # every break kept, so the answer stays small for every client (#177).
     points = native_trajectory_grid_points(
-        render_points, static_map, max_points=len(render_points)
+        display.trajectory_render_points(),
+        static_map,
+        max_points=NATIVE_TRAJECTORY_ANSWER_MAX_POINTS,
     )
     answer["count"] = len(points)
     answer["x"] = _pack(array("f", (x for x, _ in points)))
