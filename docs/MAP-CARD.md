@@ -18,7 +18,7 @@ read from a camera. These attributes change with every frame and are excluded fr
 ## Full trail over the websocket API
 
 `path` is a decimated copy because attributes go to every connected frontend on every frame. A
-card that draws the route itself can ask for the full trail with the websocket command
+card that draws the route itself can ask for the trail with the websocket command
 `narwal/trajectory`. It returns the trail as grid points converted the way the camera converts
 them, in the same coordinates as the attributes above. The camera caps a frame at 50,000 points,
 breaks included; this command returns at most 10,000, thinned the same way. Trails measured so far
