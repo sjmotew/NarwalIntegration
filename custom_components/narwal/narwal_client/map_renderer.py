@@ -452,135 +452,168 @@ def _rdp_simplify(
     points: list[tuple[float, float]],
     epsilon: float = 1.2,
 ) -> list[tuple[float, float]]:
-    """Simplify a polyline using Ramer-Douglas-Peucker."""
-    if len(points) < 3:
+    """Simplify a closed polygon loop using Ramer-Douglas-Peucker."""
+    if len(points) <= 4:
         return points
 
-    sx, sy = points[0]
-    ex, ey = points[-1]
-    dx = ex - sx
-    dy = ey - sy
-    seg_len_sq = dx * dx + dy * dy
+    def perp_dist(
+        pt: tuple[float, float],
+        a: tuple[float, float],
+        b: tuple[float, float],
+    ) -> float:
+        dx = b[0] - a[0]
+        dy = b[1] - a[1]
+        if dx == 0.0 and dy == 0.0:
+            return math.hypot(pt[0] - a[0], pt[1] - a[1])
+        t = ((pt[0] - a[0]) * dx + (pt[1] - a[1]) * dy) / (dx * dx + dy * dy)
+        t = max(0.0, min(1.0, t))
+        proj_x = a[0] + t * dx
+        proj_y = a[1] + t * dy
+        return math.hypot(pt[0] - proj_x, pt[1] - proj_y)
 
-    max_dist_sq = -1.0
-    max_idx = 0
-    for i in range(1, len(points) - 1):
-        px, py = points[i]
-        if seg_len_sq == 0.0:
-            dist_sq = (px - sx) ** 2 + (py - sy) ** 2
-        else:
-            t = ((px - sx) * dx + (py - sy) * dy) / seg_len_sq
-            t = max(0.0, min(1.0, t))
-            proj_x = sx + t * dx
-            proj_y = sy + t * dy
-            dist_sq = (px - proj_x) ** 2 + (py - proj_y) ** 2
-        if dist_sq > max_dist_sq:
-            max_dist_sq = dist_sq
-            max_idx = i
+    def rdp_open(pts: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        if len(pts) <= 2:
+            return pts
+        max_d = -1.0
+        max_i = 0
+        for i in range(1, len(pts) - 1):
+            d = perp_dist(pts[i], pts[0], pts[-1])
+            if d > max_d:
+                max_d = d
+                max_i = i
+        if max_d > epsilon:
+            left = rdp_open(pts[: max_i + 1])
+            right = rdp_open(pts[max_i:])
+            return left[:-1] + right
+        return [pts[0], pts[-1]]
 
-    if max_dist_sq > epsilon * epsilon:
-        left = _rdp_simplify(points[: max_idx + 1], epsilon)
-        right = _rdp_simplify(points[max_idx:], epsilon)
-        return left[:-1] + right
-    return [points[0], points[-1]]
+    n = len(points)
+    idx_a = 0
+    best_dist = -1.0
+    for i in range(1, n):
+        d = math.hypot(points[i][0] - points[0][0], points[i][1] - points[0][1])
+        if d > best_dist:
+            best_dist = d
+            idx_a = i
+    idx_b = 0
+    best_dist = -1.0
+    for i in range(n):
+        d = math.hypot(
+            points[i][0] - points[idx_a][0],
+            points[i][1] - points[idx_a][1],
+        )
+        if d > best_dist:
+            best_dist = d
+            idx_b = i
+
+    if idx_a > idx_b:
+        idx_a, idx_b = idx_b, idx_a
+    if idx_a == idx_b:
+        return points
+
+    arc1 = points[idx_a : idx_b + 1]
+    arc2 = points[idx_b:] + points[: idx_a + 1]
+    simp1 = rdp_open(arc1)
+    simp2 = rdp_open(arc2)
+    merged = simp1[:-1] + simp2[:-1]
+    return merged if len(merged) >= 3 else points
 
 
-def _trace_boundary_loop(
-    room_cells: set[tuple[int, int]],
+def _trace_room_boundary(
+    cell_set: set[tuple[int, int]],
 ) -> list[tuple[float, float]]:
-    """Trace the outer boundary of a 4-connected cell set as grid coordinates."""
-    if not room_cells:
+    """Trace the outer boundary of a set of grid cells (x, y) clockwise.
+
+    Each occupied cell (x, y) covers [x, x+1] x [y, y+1] in grid coordinates,
+    so the traced boundary wraps tightly around the exact pixel edges including
+    all concave bays and cutouts.
+    """
+    if not cell_set:
         return []
 
-    # Build directed boundary edges around each cell in [x, x+1] x [y, y+1]
-    edges: dict[tuple[int, int], list[tuple[int, int]]] = {}
+    next_edges: dict[tuple[int, int], list[tuple[int, int]]] = {}
 
     def add_edge(p0: tuple[int, int], p1: tuple[int, int]) -> None:
-        edges.setdefault(p0, []).append(p1)
+        next_edges.setdefault(p0, []).append(p1)
 
-    for x, y in room_cells:
-        if (x, y - 1) not in room_cells:
-            add_edge((x, y), (x + 1, y))
-        if (x + 1, y) not in room_cells:
-            add_edge((x + 1, y), (x + 1, y + 1))
-        if (x, y + 1) not in room_cells:
-            add_edge((x + 1, y + 1), (x, y + 1))
-        if (x - 1, y) not in room_cells:
-            add_edge((x, y + 1), (x, y))
+    for x, y in cell_set:
+        if (x, y + 1) not in cell_set:
+            add_edge((x, y + 1), (x + 1, y + 1))
+        if (x + 1, y) not in cell_set:
+            add_edge((x + 1, y + 1), (x + 1, y))
+        if (x, y - 1) not in cell_set:
+            add_edge((x + 1, y), (x, y))
+        if (x - 1, y) not in cell_set:
+            add_edge((x, y), (x, y + 1))
 
-    if not edges:
+    if not next_edges:
         return []
 
-    # Pick the top-most, left-most vertex to start the outer perimeter loop
-    start = min(edges.keys(), key=lambda pt: (pt[1], pt[0]))
-    loop: list[tuple[int, int]] = [start]
-    curr = start
-    prev_dir = (1, 0)
+    visited_edges: set[tuple[tuple[int, int], tuple[int, int]]] = set()
+    best_loop: list[tuple[int, int]] = []
+    dir_order = [(0, 1), (1, 0), (0, -1), (-1, 0)]  # N, E, S, W
 
-    # Right-hand turn preference keeps us on the outer boundary at pinch vertices
-    dir_order = [
-        (0, -1),  # up
-        (1, 0),   # right
-        (0, 1),   # down
-        (-1, 0),  # left
-    ]
-
-    max_steps = sum(len(v) for v in edges.values()) + 4
-    for _ in range(max_steps):
-        candidates = edges.get(curr)
-        if not candidates:
-            break
-        if len(candidates) == 1:
-            nxt = candidates.pop(0)
-        else:
-            # Prefer turning right relative to incoming direction
-            try:
-                idx = dir_order.index(prev_dir)
-            except ValueError:
-                idx = 0
-            preferred_dirs = [dir_order[(idx + offset) % 4] for offset in (1, 0, 3, 2)]
-            nxt = candidates[0]
-            for d in preferred_dirs:
-                target = (curr[0] + d[0], curr[1] + d[1])
-                if target in candidates:
-                    nxt = target
+    for start_v in sorted(next_edges):
+        for first_next in next_edges[start_v]:
+            if (start_v, first_next) in visited_edges:
+                continue
+            loop: list[tuple[int, int]] = [start_v]
+            curr = start_v
+            nxt = first_next
+            while True:
+                visited_edges.add((curr, nxt))
+                if nxt == start_v:
                     break
-            candidates.remove(nxt)
+                loop.append(nxt)
+                candidates = [
+                    c
+                    for c in next_edges.get(nxt, [])
+                    if (nxt, c) not in visited_edges
+                ]
+                if not candidates:
+                    break
+                if len(candidates) == 1:
+                    curr, nxt = nxt, candidates[0]
+                else:
+                    in_dx = nxt[0] - curr[0]
+                    in_dy = nxt[1] - curr[1]
+                    in_idx = dir_order.index((in_dx, in_dy))
+                    chosen = candidates[0]
+                    for offset in (-1, 0, 1, 2):
+                        want_dir = dir_order[(in_idx + offset) % 4]
+                        for c in candidates:
+                            if (c[0] - nxt[0], c[1] - nxt[1]) == want_dir:
+                                chosen = c
+                                break
+                        else:
+                            continue
+                        break
+                    curr, nxt = nxt, chosen
 
-        prev_dir = (nxt[0] - curr[0], nxt[1] - curr[1])
-        curr = nxt
-        if curr == start:
-            break
-        loop.append(curr)
+            if len(loop) > len(best_loop):
+                best_loop = loop
 
-    if len(loop) < 3:
-        xs = [c[0] for c in room_cells]
-        ys = [c[1] for c in room_cells]
-        x0, x1 = float(min(xs)), float(max(xs))
-        y0, y1 = float(min(ys)), float(max(ys))
-        return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    if not best_loop:
+        return []
 
-    # Remove collinear intermediate grid vertices
-    collinear_free: list[tuple[float, float]] = []
-    n = len(loop)
-    for i in range(n):
-        p_prev = loop[(i - 1) % n]
-        p_curr = loop[i]
-        p_next = loop[(i + 1) % n]
-        if (p_curr[0] - p_prev[0]) * (p_next[1] - p_curr[1]) != (
-            p_curr[1] - p_prev[1]
-        ) * (p_next[0] - p_curr[0]):
-            # Shift corner vertices from cell-corner [0..W] to cell-centre [0..W-1]
-            collinear_free.append((p_curr[0] - 0.5, p_curr[1] - 0.5))
+    compressed: list[tuple[float, float]] = []
+    m = len(best_loop)
+    for i in range(m):
+        p_prev = best_loop[(i - 1) % m]
+        p_curr = best_loop[i]
+        p_next = best_loop[(i + 1) % m]
+        dx1 = p_curr[0] - p_prev[0]
+        dy1 = p_curr[1] - p_prev[1]
+        dx2 = p_next[0] - p_curr[0]
+        dy2 = p_next[1] - p_curr[1]
+        if dx1 * dy2 - dy1 * dx2 != 0:
+            compressed.append((float(p_curr[0]), float(p_curr[1])))
 
-    if len(collinear_free) <= 4:
-        return collinear_free
-
-    # Simplify closed polygon via RDP
-    simplified = _rdp_simplify(collinear_free + [collinear_free[0]], epsilon=1.2)
-    if len(simplified) > 1 and simplified[0] == simplified[-1]:
-        simplified = simplified[:-1]
-    return simplified if len(simplified) >= 3 else collinear_free
+    return (
+        compressed
+        if len(compressed) >= 3
+        else [(float(x), float(y)) for x, y in best_loop]
+    )
 
 
 def room_outlines(
@@ -588,9 +621,12 @@ def room_outlines(
     width: int,
     height: int,
     room_ids: set[int] | None = None,
+    epsilon: float = 1.2,
 ) -> dict[int, list[list[float]]]:
-    """Return {room_id: [[x, y], ...]} polygon outlines in grid coordinates."""
+    """Return {room_id: [[x, y], ...]} simplified boundary polygons in grid coords."""
     if not compressed or width <= 0 or height <= 0:
+        return {}
+    if room_ids is not None and not room_ids:
         return {}
     decompressed = decompress_map(compressed)
     if not decompressed:
@@ -603,23 +639,26 @@ def room_outlines(
     elif len(pixels) > expected:
         pixels = pixels[:expected]
 
-    cells_by_room: dict[int, set[tuple[int, int]]] = {}
+    room_cells: dict[int, set[tuple[int, int]]] = {}
     for i, val in enumerate(pixels):
         if val == 0 or val in (0x20, 0x28):
             continue
         room_id = val >> 8
         if room_ids is not None and room_id not in room_ids:
             continue
-        cells_by_room.setdefault(room_id, set()).add((i % width, i // width))
+        x = i % width
+        y = i // width
+        room_cells.setdefault(room_id, set()).add((x, y))
 
     outlines: dict[int, list[list[float]]] = {}
-    for room_id, cells in cells_by_room.items():
-        poly = _trace_boundary_loop(cells)
-        if poly:
-            outlines[room_id] = [
-                [round(max(0.0, min(float(width - 1), px)), 1), round(max(0.0, min(float(height - 1), py)), 1)]
-                for px, py in poly
-            ]
+    for room_id, cells in room_cells.items():
+        raw_poly = _trace_room_boundary(cells)
+        if not raw_poly:
+            continue
+        simplified = _rdp_simplify(raw_poly, epsilon=epsilon)
+        outlines[room_id] = [
+            [round(px, 1), round(py, 1)] for px, py in simplified
+        ]
     return outlines
 
 
