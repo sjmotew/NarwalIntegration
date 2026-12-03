@@ -519,6 +519,38 @@ def test_build_rooms_attribute_computes_true_extents_and_handles_duplicate_names
     }
 
 
+def test_build_rooms_attribute_orders_largest_area_first() -> None:
+    """Larger enclosing bounding boxes precede smaller enclosed rooms."""
+    width, height = 10, 10
+    grid = [0] * (width * height)
+    # Room 1 ("Kitchen"): small inner room 2x2 at (3..4, 3..4) -> area = 1
+    for y in range(3, 5):
+        for x in range(3, 5):
+            grid[y * width + x] = (1 << 8) | 0x00
+    # Room 2 ("Hallway"): large L-shaped room spanning (0..9, 0..9) -> area = 81
+    grid[0 * width + 0] = (2 << 8) | 0x00
+    grid[9 * width + 9] = (2 << 8) | 0x00
+    # Room 3 ("Pantry"): medium room 3x3 at (6..8, 1..3) -> area = 4
+    for y in range(1, 4):
+        for x in range(6, 9):
+            grid[y * width + x] = (3 << 8) | 0x00
+
+    static_map = MapData(
+        width=width,
+        height=height,
+        compressed_map=_compress_room_grid(grid),
+        rooms=[
+            RoomInfo(room_id=1, name="Kitchen"),
+            RoomInfo(room_id=2, name="Hallway"),
+            RoomInfo(room_id=3, name="Pantry"),
+        ],
+    )
+
+    rooms = _build_rooms_attribute(static_map)
+
+    assert list(rooms.keys()) == [2, 3, 1]
+
+
 def test_map_card_attributes_include_cached_rooms_when_present() -> None:
     """Cached rooms are included in map-card attributes; empty dicts are omitted."""
     rooms_payload = {
