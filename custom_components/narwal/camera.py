@@ -51,14 +51,14 @@ _MAP_CARD_ATTRIBUTES = frozenset(
 def _build_rooms_attribute(static_map) -> dict[int, dict[str, Any]]:
     """Build the ``rooms`` map-card attribute from static map data.
 
-    Returns ``{room_id: {x0, y0, x1, y1, pos_x, pos_y, name}}`` in map grid
-    coordinates using real room bounding boxes and centroids from the room mask.
-    Rooms without pixels on the mask are omitted.
+    Returns ``{room_id: {x0, y0, x1, y1, pos_x, pos_y, name, outline}}`` in map
+    grid coordinates using real room bounding boxes, centroids, and polygon
+    outlines from the room mask. Rooms without pixels on the mask are omitted.
     """
     if not static_map or not static_map.rooms:
         return {}
 
-    from .narwal_client.map_renderer import room_extents
+    from .narwal_client.map_renderer import room_extents, room_outlines
 
     room_ids = {r.room_id for r in static_map.rooms}
     extents = room_extents(
@@ -70,13 +70,20 @@ def _build_rooms_attribute(static_map) -> dict[int, dict[str, Any]]:
     if not extents:
         return {}
 
+    outlines = room_outlines(
+        static_map.compressed_map,
+        static_map.width,
+        static_map.height,
+        room_ids,
+    )
+
     rooms_attr: dict[int, dict[str, Any]] = {}
     for room in static_map.rooms:
         extent = extents.get(room.room_id)
         if extent is None:
             continue
         cx, cy, x0, y0, x1, y1 = extent
-        rooms_attr[room.room_id] = {
+        room_entry: dict[str, Any] = {
             "x0": x0,
             "y0": y0,
             "x1": x1,
@@ -85,6 +92,10 @@ def _build_rooms_attribute(static_map) -> dict[int, dict[str, Any]]:
             "pos_y": round(cy, 1),
             "name": room.display_name,
         }
+        outline = outlines.get(room.room_id)
+        if outline:
+            room_entry["outline"] = outline
+        rooms_attr[room.room_id] = room_entry
     return rooms_attr
 
 
@@ -177,7 +188,7 @@ class NarwalMapCamera(NarwalEntity, Camera):
         keys describe the same frame for vacuum map cards: ``calibration_points``
         (grid to image pixels), ``vacuum_position`` ({x, y, a}), ``charger``
         ({x, y}), ``path`` (segments of [x, y]) and ``rooms``
-        ({id: {x0, y0, x1, y1, pos_x, pos_y, name}}), all in map grid
+        ({id: {x0, y0, x1, y1, pos_x, pos_y, name, outline}}), all in map grid
         coordinates.
         """
         return {"render_count": self._render_count, **self._map_attributes}
