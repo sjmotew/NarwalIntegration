@@ -40,7 +40,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from narwal_client.client import NarwalClient  # noqa: E402
+from narwal_client.client import NarwalClient, NarwalCommandError  # noqa: E402
 from narwal_client.const import (  # noqa: E402
     TOPIC_CMD_GET_CURRENT_TASK,
     TOPIC_CMD_GET_MAP,
@@ -72,16 +72,28 @@ async def _capture(args) -> int:
     out.mkdir(exist_ok=True)
 
     prefix = f"/{args.product_key}" if args.product_key else None
-    client = NarwalClient(
-        host=args.host, device_id=args.device_id or "", topic_prefix=prefix
-    )
+    device_id = args.device_id or ""
+    if not (prefix and device_id):
+        # Discovery sends wake messages under several product keys, and their
+        # late replies would be read as the answers below. Find the robot on
+        # one connection, then ask on a fresh one.
+        print("Looking for the robot...")
+        finder = NarwalClient(host=args.host, device_id=device_id, topic_prefix=prefix)
+        await finder.connect()
+        try:
+            await finder.discover_device_id()
+        except NarwalCommandError:
+            print("The robot did not answer. Run this while it is cleaning.")
+            return 1
+        finally:
+            await finder.disconnect()
+        prefix, device_id = finder.topic_prefix, finder.device_id
+        await asyncio.sleep(1)
+
+    client = NarwalClient(host=args.host, device_id=device_id, topic_prefix=prefix)
     await client.connect()
     try:
-        if not (args.product_key and args.device_id):
-            print("Looking for the robot...")
-            await client.discover_device_id()
         print(f"Connected: {client.topic_prefix}")
-        # Let any replies to the discovery messages arrive before asking.
         await asyncio.sleep(2)
 
         for name, topic in (
