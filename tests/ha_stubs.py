@@ -83,6 +83,14 @@ def install() -> None:
     ha_core.ServiceCall = MagicMock  # type: ignore[attr-defined]
     ha_core.State = MagicMock  # type: ignore[attr-defined]
     ha_core.callback = lambda f: f  # type: ignore[attr-defined]
+    ha_core.ServiceResponse = dict  # type: ignore[attr-defined]
+
+    class _SupportsResponse:
+        NONE = "none"
+        OPTIONAL = "optional"
+        ONLY = "only"
+
+    ha_core.SupportsResponse = _SupportsResponse  # type: ignore[attr-defined]
 
     ha_util = _mod("homeassistant.util", ha)
     ha_util.slugify = lambda value: str(value).lower().replace(" ", "_")  # type: ignore[attr-defined]
@@ -140,6 +148,7 @@ def install() -> None:
     ha_cv.entity_ids = MagicMock()  # type: ignore[attr-defined]
     ha_cv.has_at_least_one_key = MagicMock()  # type: ignore[attr-defined]
     ha_cv.ensure_list = MagicMock()  # type: ignore[attr-defined]
+    ha_cv.string = MagicMock()  # type: ignore[attr-defined]
     ha_cv.boolean = MagicMock()  # type: ignore[attr-defined]
     ha_cv.entity_id = str  # type: ignore[attr-defined]
     ha_cv.config_entry_only_config_schema = MagicMock()  # type: ignore[attr-defined]
@@ -237,6 +246,7 @@ def install() -> None:
     ha_storage.Store = _Store  # type: ignore[attr-defined]
     ha_ep = _mod("homeassistant.helpers.entity_platform", ha_helpers)
     ha_ep.AddConfigEntryEntitiesCallback = MagicMock  # type: ignore[attr-defined]
+    ha_ep.async_get_current_platform = MagicMock()  # type: ignore[attr-defined]
 
     # homeassistant.helpers.service_info.* — discovery payloads (zeroconf, DHCP)
     ha_si = _mod("homeassistant.helpers.service_info", ha_helpers)
@@ -398,6 +408,7 @@ def install() -> None:
         FAN_SPEED = 32
         LOCATE = 64
         CLEAN_AREA = 128
+        SEND_COMMAND = 256
 
         def __or__(self, other: object) -> int:
             return 0
