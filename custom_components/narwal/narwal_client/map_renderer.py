@@ -110,6 +110,7 @@ COLOR_FALLBACK = (180, 180, 180)     # unknown room ID
 MAP_RENDER_SCALE = 3
 ROOM_LABEL_FONT_SCALE = 10
 OBSTACLE_LABEL_FONT_SCALE = 6
+_MIN_HOLE_AREA = 15.0
 FONT_PATHS = (
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-SemiBold.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -449,35 +450,38 @@ def room_extents(
 
 
 def _point_line_distance(
-    pt: tuple[float, float],
+    point: tuple[float, float],
     start: tuple[float, float],
     end: tuple[float, float],
 ) -> float:
-    """Return perpendicular distance from ``pt`` to segment ``start -> end``."""
+    """Return perpendicular distance from point to segment start-end."""
     dx = end[0] - start[0]
     dy = end[1] - start[1]
     if dx == 0.0 and dy == 0.0:
-        return math.hypot(pt[0] - start[0], pt[1] - start[1])
-    t = max(0.0, min(1.0, ((pt[0] - start[0]) * dx + (pt[1] - start[1]) * dy) / (dx * dx + dy * dy)))
+        return math.hypot(point[0] - start[0], point[1] - start[1])
+    t = ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / (
+        dx * dx + dy * dy
+    )
+    t = max(0.0, min(1.0, t))
     proj_x = start[0] + t * dx
     proj_y = start[1] + t * dy
-    return math.hypot(pt[0] - proj_x, pt[1] - proj_y)
+    return math.hypot(point[0] - proj_x, point[1] - proj_y)
 
 
 def _rdp_simplify(
     points: list[tuple[float, float]],
     epsilon: float = 1.2,
 ) -> list[tuple[float, float]]:
-    """Simplify an open polyline using Ramer-Douglas-Peucker."""
+    """Simplify a polyline using the Ramer-Douglas-Peucker algorithm."""
     if len(points) < 3:
-        return points
+        return list(points)
     max_dist = 0.0
     index = 0
     for i in range(1, len(points) - 1):
         dist = _point_line_distance(points[i], points[0], points[-1])
         if dist > max_dist:
-            max_dist = dist
             index = i
+            max_dist = dist
     if max_dist > epsilon:
         left = _rdp_simplify(points[: index + 1], epsilon)
         right = _rdp_simplify(points[index:], epsilon)
@@ -485,42 +489,29 @@ def _rdp_simplify(
     return [points[0], points[-1]]
 
 
-def _remove_collinear(points: list[tuple[float, float]]) -> list[tuple[float, float]]:
-    """Drop redundant intermediate vertices on straight grid edges."""
-    if len(points) < 3:
-        return points
-    cleaned: list[tuple[float, float]] = []
-    n = len(points)
-    for i in range(n):
-        prev_pt = points[(i - 1) % n]
-        curr_pt = points[i]
-        next_pt = points[(i + 1) % n]
-        cross = (curr_pt[0] - prev_pt[0]) * (next_pt[1] - curr_pt[1]) - (
-            curr_pt[1] - prev_pt[1]
-        ) * (next_pt[0] - curr_pt[0])
-        if abs(cross) > 1e-6:
-            cleaned.append(curr_pt)
-    return cleaned if len(cleaned) >= 3 else points
+def _polygon_area(loop: list[tuple[int, int]]) -> float:
+    """Return the enclosed area of a grid vertex loop using the shoelace formula."""
+    if len(loop) < 3:
+        return 0.0
+    area2 = 0
+    for i in range(len(loop)):
+        x1, y1 = loop[i]
+        x2, y2 = loop[(i + 1) % len(loop)]
+        area2 += x1 * y2 - x2 * y1
+    return abs(area2) / 2.0
 
 
 def _trace_all_boundary_loops(
     cells: set[tuple[int, int]],
-) -> list[list[tuple[float, float]]]:
-    """Trace all directed boundary edge loops (outer + inner holes) of a cell set."""
+) -> list[list[tuple[int, int]]]:
+    """Trace all directed boundary loops around a set of 1x1 grid cells."""
     if not cells:
         return []
 
-    # Directed cell-corner edges keeping the room interior on the left:
-    # Bottom edge (y): (x, y) -> (x + 1, y)
-    # Right edge (x+1): (x + 1, y) -> (x + 1, y + 1)
-    # Top edge (y+1): (x + 1, y + 1) -> (x, y + 1)
-    # Left edge (x): (x, y + 1) -> (x, y)
-    outgoing: dict[tuple[int, int], list[tuple[int, int]]] = {}
-    all_edges: list[tuple[tuple[int, int], tuple[int, int]]] = []
+    edges: dict[tuple[int, int], list[tuple[int, int]]] = {}
 
-    def add_edge(u: tuple[int, int], v: tuple[int, int]) -> None:
-        outgoing.setdefault(u, []).append(v)
-        all_edges.append((u, v))
+    def add_edge(p0: tuple[int, int], p1: tuple[int, int]) -> None:
+        edges.setdefault(p0, []).append(p1)
 
     for x, y in cells:
         if (x, y - 1) not in cells:
@@ -532,128 +523,132 @@ def _trace_all_boundary_loops(
         if (x - 1, y) not in cells:
             add_edge((x, y + 1), (x, y))
 
-    if not all_edges:
+    if not edges:
         return []
 
     dir_order = [(1, 0), (0, 1), (-1, 0), (0, -1)]
     visited: set[tuple[tuple[int, int], tuple[int, int]]] = set()
-    loops: list[list[tuple[float, float]]] = []
+    loops: list[list[tuple[int, int]]] = []
 
-    for start_u, start_v in sorted(all_edges):
-        if (start_u, start_v) in visited:
-            continue
-        loop: list[tuple[float, float]] = [(float(start_u[0]), float(start_u[1]))]
-        visited.add((start_u, start_v))
-        prev = start_u
-        curr = start_v
-
-        max_steps = len(all_edges) + 5
-        for _ in range(max_steps):
-            if curr == start_u:
-                break
-            loop.append((float(curr[0]), float(curr[1])))
-            candidates = [
-                nxt for nxt in outgoing.get(curr, []) if (curr, nxt) not in visited
-            ]
-            if not candidates:
-                break
-            if len(candidates) == 1:
-                nxt = candidates[0]
-            else:
-                in_dx = curr[0] - prev[0]
-                in_dy = curr[1] - prev[1]
-                in_idx = dir_order.index((in_dx, in_dy))
-                # Prefer sharpest left turn so inner/outer loops stay distinct
-                best = candidates[0]
+    for start_v in sorted(edges):
+        for next_v in edges[start_v]:
+            if (start_v, next_v) in visited:
+                continue
+            loop: list[tuple[int, int]] = []
+            curr = start_v
+            nxt = next_v
+            max_steps = sum(len(v) for v in edges.values()) + 4
+            for _ in range(max_steps):
+                if (curr, nxt) in visited:
+                    break
+                visited.add((curr, nxt))
+                loop.append(curr)
+                dx = nxt[0] - curr[0]
+                dy = nxt[1] - curr[1]
+                in_idx = dir_order.index((dx, dy))
+                candidates = [
+                    c for c in edges.get(nxt, []) if (nxt, c) not in visited
+                ]
+                if not candidates:
+                    break
+                chosen = candidates[0]
                 best_rank = 99
-                for cand in candidates:
-                    out_dx = cand[0] - curr[0]
-                    out_dy = cand[1] - curr[1]
-                    out_idx = dir_order.index((out_dx, out_dy))
-                    rank = (out_idx - (in_idx + 1)) % 4
+                for c in candidates:
+                    cdx = c[0] - nxt[0]
+                    cdy = c[1] - nxt[1]
+                    c_idx = dir_order.index((cdx, cdy))
+                    rank = (c_idx - in_idx - 1) % 4
                     if rank < best_rank:
                         best_rank = rank
-                        best = cand
-                nxt = best
-            visited.add((curr, nxt))
-            prev, curr = curr, nxt
-
-        if len(loop) >= 3:
-            loops.append(loop)
+                        chosen = c
+                curr, nxt = nxt, chosen
+                if curr == start_v and nxt == next_v:
+                    break
+            if len(loop) >= 3:
+                loops.append(loop)
 
     return loops
 
 
-def _signed_area(poly: list[tuple[float, float]]) -> float:
-    """Return signed shoelace area of a polygon (>0 for CCW, <0 for CW)."""
-    area = 0.0
-    n = len(poly)
-    for i in range(n):
-        x1, y1 = poly[i]
-        x2, y2 = poly[(i + 1) % n]
-        area += x1 * y2 - x2 * y1
-    return 0.5 * area
-
-
-def _simplify_closed_loop(
-    loop: list[tuple[float, float]],
-    epsilon: float = 1.2,
-) -> list[tuple[float, float]]:
-    """Simplify a closed polygon loop while keeping at least 3 vertices."""
-    cleaned = _remove_collinear(loop)
-    if len(cleaned) <= 4:
-        return cleaned
-    split = len(cleaned) // 2
-    first_half = _rdp_simplify(cleaned[: split + 1], epsilon)
-    second_half = _rdp_simplify(cleaned[split:] + [cleaned[0]], epsilon)
-    merged = first_half[:-1] + second_half[:-1]
-    return merged if len(merged) >= 3 else cleaned
-
-
 def _trace_room_boundary(
     cells: set[tuple[int, int]],
-    epsilon: float = 1.2,
-) -> list[list[float]]:
-    """Return a simplified polygon outline [[x, y], ...] for a set of room cells.
-
-    If the room completely encloses inner cutouts (holes, e.g. a hallway
-    wrapping around a kitchen/utility room), each hole loop is connected to the
-    outer boundary via a zero-width keyhole bridge so a single polygon ring
-    leaves the enclosed rooms uncovered.
-    """
+    min_hole_area: float = _MIN_HOLE_AREA,
+) -> list[tuple[int, int]]:
+    """Trace outer boundary and bridge significant inner holes into a polygon."""
     loops = _trace_all_boundary_loops(cells)
     if not loops:
         return []
 
-    loops_with_area = [(abs(_signed_area(lp)), lp) for lp in loops]
-    loops_with_area.sort(key=lambda item: item[0], reverse=True)
+    # Largest enclosed area is the outer perimeter
+    loops.sort(key=_polygon_area, reverse=True)
+    outer = list(loops[0])
 
-    outer = _simplify_closed_loop(loops_with_area[0][1], epsilon)
-
-    # Connect any significant inner hole loops via nearest-vertex keyhole bridges
-    for area, raw_hole in loops_with_area[1:]:
-        if area < 1.0:
+    # Bridge inner cutouts >= min_hole_area (e.g. enclosed rooms) with keyholes;
+    # ignore smaller scan artifacts so room outlines stay clean and smooth.
+    for hole in loops[1:]:
+        if _polygon_area(hole) < min_hole_area:
             continue
-        hole = _simplify_closed_loop(raw_hole, epsilon)
-        best_i = 0
-        best_j = 0
         best_dist = float("inf")
-        for i, ox_oy in enumerate(outer):
-            for j, hx_hy in enumerate(hole):
-                dist = (ox_oy[0] - hx_hy[0]) ** 2 + (ox_oy[1] - hx_hy[1]) ** 2
+        best_outer_idx = 0
+        best_hole_idx = 0
+        for oi, (ox, oy) in enumerate(outer):
+            for hi, (hx, hy) in enumerate(hole):
+                dist = (ox - hx) ** 2 + (oy - hy) ** 2
                 if dist < best_dist:
                     best_dist = dist
-                    best_i = i
-                    best_j = j
-        rotated_hole = hole[best_j:] + hole[:best_j]
-        outer = (
-            outer[: best_i + 1]
+                    best_outer_idx = oi
+                    best_hole_idx = hi
+        rotated_hole = hole[best_hole_idx:] + hole[:best_hole_idx]
+        bridge = (
+            [outer[best_outer_idx]]
             + rotated_hole
-            + [rotated_hole[0], outer[best_i]]
-            + outer[best_i + 1 :]
+            + [rotated_hole[0], outer[best_outer_idx]]
         )
+        outer = outer[:best_outer_idx] + bridge + outer[best_outer_idx + 1 :]
 
-    return [[round(x, 1), round(y, 1)] for x, y in outer]
+    return outer
+
+
+def _simplify_closed_polygon(
+    loop: list[tuple[int, int]],
+    epsilon: float = 1.2,
+) -> list[list[float]]:
+    """Simplify a closed vertex loop into a compact [[x, y], ...] outline."""
+    if len(loop) < 3:
+        return [[float(x), float(y)] for x, y in loop]
+
+    # Remove collinear intermediate grid steps first
+    cleaned: list[tuple[int, int]] = []
+    n = len(loop)
+    for i in range(n):
+        prev_pt = loop[(i - 1) % n]
+        curr_pt = loop[i]
+        next_pt = loop[(i + 1) % n]
+        dx1 = curr_pt[0] - prev_pt[0]
+        dy1 = curr_pt[1] - prev_pt[1]
+        dx2 = next_pt[0] - curr_pt[0]
+        dy2 = next_pt[1] - curr_pt[1]
+        if dx1 * dy2 == dy1 * dx2:
+            continue
+        cleaned.append(curr_pt)
+
+    if len(cleaned) < 4:
+        return [[float(x), float(y)] for x, y in cleaned]
+
+    # Split at the two farthest vertices so RDP simplifies both halves evenly
+    far_idx = max(
+        range(1, len(cleaned)),
+        key=lambda idx: (cleaned[idx][0] - cleaned[0][0]) ** 2
+        + (cleaned[idx][1] - cleaned[0][1]) ** 2,
+    )
+    pts_float = [(float(x), float(y)) for x, y in cleaned]
+    first_half = _rdp_simplify(pts_float[: far_idx + 1], epsilon)
+    second_half = _rdp_simplify(pts_float[far_idx:] + [pts_float[0]], epsilon)
+    simplified = first_half[:-1] + second_half[:-1]
+
+    if len(simplified) < 3:
+        return [[float(x), float(y)] for x, y in cleaned]
+    return [[round(x, 1), round(y, 1)] for x, y in simplified]
 
 
 def room_outlines(
@@ -662,8 +657,9 @@ def room_outlines(
     height: int,
     room_ids: set[int] | None = None,
     epsilon: float = 1.2,
+    min_hole_area: float = _MIN_HOLE_AREA,
 ) -> dict[int, list[list[float]]]:
-    """Return {room_id: [[x, y], ...]} simplified polygon outlines in grid coordinates."""
+    """Return {room_id: [[x, y], ...]} simplified boundary polygons in grid coords."""
     if not compressed or width <= 0 or height <= 0:
         return {}
     decompressed = decompress_map(compressed)
@@ -688,9 +684,9 @@ def room_outlines(
 
     outlines: dict[int, list[list[float]]] = {}
     for room_id, cells in room_cells.items():
-        poly = _trace_room_boundary(cells, epsilon=epsilon)
-        if poly:
-            outlines[room_id] = poly
+        loop = _trace_room_boundary(cells, min_hole_area=min_hole_area)
+        if loop:
+            outlines[room_id] = _simplify_closed_polygon(loop, epsilon=epsilon)
     return outlines
 
 
@@ -898,7 +894,7 @@ def render_map_png(
       - Value 0x20: unassigned floor (light gray)
       - Value 0x28: unassigned obstacle (dark gray)
       - Otherwise: room_id = value >> 8, pixel_type = value & 0xFF
-        - pixel_type & 0x10: wall/border (darker shade of room color)
+        - pixel_type & 0x10: wall/border edge (darker shade of room color)
         - else: floor (room color)
 
     Args:
