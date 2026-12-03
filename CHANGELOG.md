@@ -26,6 +26,7 @@ change that can alter the behaviour of an existing automation or dashboard.
 - **Added:** websocket command `narwal/active_map` asks the robot which map is active now and returns its id, size and rooms, for a card that shows more than one floor or is about to act on one and cannot wait for the poll. It takes the robot's `entity_id` and answers the held map while a task runs (refs [#43](https://github.com/sjmotew/NarwalIntegration/issues/43), [#162](https://github.com/sjmotew/NarwalIntegration/pull/162), @Bezkeroon; see [docs/MAP-CARD.md](docs/MAP-CARD.md#active-map-over-the-websocket-api)).
 
 - **Added:** `vacuum.send_command` writes a raw topic and `narwal.get_topic_response` reads one and returns the robot's reply, for settings with no entity such as the Freo 20 wake word or the robot timezone ([#156](https://github.com/sjmotew/NarwalIntegration/pull/156), @d1ggs). [Guide](docs/SEND-COMMAND.md).
+- **Added:** the map camera has a `rooms` attribute, `{room_id: {x0, y0, x1, y1, pos_x, pos_y, name}}` in map grid coordinates, the room bounding boxes and label positions that map cards such as the Xiaomi Vacuum Map Card read for room selection ([#184](https://github.com/sjmotew/NarwalIntegration/pull/184), [#170](https://github.com/sjmotew/NarwalIntegration/issues/170), @martin-st-81; see [docs/MAP-CARD.md](docs/MAP-CARD.md)).
 
 ## [v1.0.12] — 2026-11-13
 
