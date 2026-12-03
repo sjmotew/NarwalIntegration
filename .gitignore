@@ -47,6 +47,7 @@ tools/*
 !tools/CAPTURE_GUIDE.md
 # ...and the dashboard generator, which users run against their own registry.
 !tools/gen_dashboard.py
+!tools/capture_carpet_setting.py
 captures/
 proto/
 apk/
