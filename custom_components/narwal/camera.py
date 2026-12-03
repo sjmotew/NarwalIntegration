@@ -53,7 +53,9 @@ def _build_rooms_attribute(static_map) -> dict[int, dict[str, Any]]:
 
     Returns ``{room_id: {x0, y0, x1, y1, pos_x, pos_y, name}}`` in map grid
     coordinates using real room bounding boxes and centroids from the room mask.
-    Rooms without pixels on the mask are omitted.
+    Rooms without pixels on the mask are omitted. Entries are ordered from
+    largest bounding-box area to smallest so smaller rooms nested inside larger
+    ones (e.g. L-shaped hallways) sit on top in map cards.
     """
     if not static_map or not static_map.rooms:
         return {}
@@ -70,22 +72,31 @@ def _build_rooms_attribute(static_map) -> dict[int, dict[str, Any]]:
     if not extents:
         return {}
 
-    rooms_attr: dict[int, dict[str, Any]] = {}
+    room_entries: list[tuple[int, int, dict[str, Any]]] = []
     for room in static_map.rooms:
         extent = extents.get(room.room_id)
         if extent is None:
             continue
         cx, cy, x0, y0, x1, y1 = extent
-        rooms_attr[room.room_id] = {
-            "x0": x0,
-            "y0": y0,
-            "x1": x1,
-            "y1": y1,
-            "pos_x": round(cx, 1),
-            "pos_y": round(cy, 1),
-            "name": room.display_name,
-        }
-    return rooms_attr
+        area = abs(x1 - x0) * abs(y1 - y0)
+        room_entries.append(
+            (
+                area,
+                room.room_id,
+                {
+                    "x0": x0,
+                    "y0": y0,
+                    "x1": x1,
+                    "y1": y1,
+                    "pos_x": round(cx, 1),
+                    "pos_y": round(cy, 1),
+                    "name": room.display_name,
+                },
+            )
+        )
+
+    room_entries.sort(key=lambda item: item[0], reverse=True)
+    return {room_id: data for _, room_id, data in room_entries}
 
 
 async def async_setup_entry(
