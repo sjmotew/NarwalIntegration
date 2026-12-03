@@ -1617,6 +1617,45 @@ class NarwalState:
         if remaining is not None:
             self.task_remaining_time = max(0, remaining)
             reported_task_details["remaining"] = self.task_remaining_time
+            _LOGGER.debug(
+                "working_status remaining (direct): progress=%s%%, elapsed=%ss, remaining=%ss",
+                self.task_progress_percent,
+                decoded.get("3"),
+                self.task_remaining_time,
+            )
+        elif (
+            self.task_progress_percent is not None
+            and 0 < self.task_progress_percent < 100
+            and "3" in decoded
+        ):
+            try:
+                elapsed_sec = int(decoded["3"])
+                if elapsed_sec > 0:
+                    prev_progress = previous_task_metrics.get("progress")
+                    if (
+                        self.task_remaining_time is None
+                        or prev_progress != self.task_progress_percent
+                    ):
+                        total_sec = (elapsed_sec * 100) / self.task_progress_percent
+                        self.task_remaining_time = max(0, int(total_sec - elapsed_sec))
+                        mode = "recalculated"
+                    elif previous_task_metrics.get("elapsed") is not None:
+                        dt = max(0, elapsed_sec - int(previous_task_metrics["elapsed"]))
+                        self.task_remaining_time = max(0, self.task_remaining_time - dt)
+                        mode = "countdown"
+                    else:
+                        mode = "unchanged"
+                    reported_task_details["remaining"] = self.task_remaining_time
+                    _LOGGER.debug(
+                        "working_status remaining (%s): progress=%s%% (prev=%s%%), elapsed=%ss, remaining=%ss",
+                        mode,
+                        self.task_progress_percent,
+                        prev_progress,
+                        elapsed_sec,
+                        self.task_remaining_time,
+                    )
+            except (ValueError, TypeError):
+                pass
         has_robot_side_drying = False
         if _has_dock_drying_timer_fields(decoded):
             timers = _dock_drying_timers(decoded)
