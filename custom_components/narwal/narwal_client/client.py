@@ -22,6 +22,7 @@ from .const import (
     COMMAND_RESPONSE_TIMEOUT,
     DEFAULT_PORT,
     DEFAULT_TOPIC_PREFIX,
+    DOCK_TASK_LIST_PRODUCT_KEYS,
     HEARTBEAT_INTERVAL,
     KEEPALIVE_INTERVAL,
     KNOWN_PRODUCT_KEYS,
@@ -283,6 +284,7 @@ def _dock_status_freshness(
 def _apply_accepted_dock_stop(state: NarwalState, task: str) -> None:
     """Optimistically clear the exact task accepted by a stop command."""
     state.clear_assumed_dock_task(task)
+    state.listed_drying_tasks -= {task}
     if not state.has_fresh_idle_dock_drying_snapshot:
         state.clear_dock_drying_task(task)
     if task == DOCK_TASK_EMPTY_DUSTBIN and state.station_activity == 1:
@@ -359,9 +361,9 @@ class NarwalClient:
         self.port = port
         self.device_id = device_id
         self.url = f"ws://{_url_host(host)}:{port}"
+        self.state = NarwalState()
         self.topic_prefix = topic_prefix or DEFAULT_TOPIC_PREFIX
         self.supports_broadcasts = supports_broadcasts
-        self.state = NarwalState()
         self.on_state_update: Callable[[NarwalState], None] | None = None
         self.on_display_map: Callable[[NarwalState], None] | None = None
         self.on_message: Callable[[NarwalMessage], None] | None = None
@@ -400,6 +402,18 @@ class NarwalClient:
         if len(parts) >= 2 and parts[0] == "" and parts[1]:
             self.topic_prefix = f"/{parts[1]}"
             _LOGGER.info("Topic prefix from %s: %s", source, self.topic_prefix)
+
+    @property
+    def topic_prefix(self) -> str:
+        """Topic prefix naming the product key; discovery can change it."""
+        return self._topic_prefix
+
+    @topic_prefix.setter
+    def topic_prefix(self, value: str) -> None:
+        self._topic_prefix = value
+        self.state.reads_dock_task_list = (
+            value.lstrip("/") in DOCK_TASK_LIST_PRODUCT_KEYS
+        )
 
     @property
     def connected(self) -> bool:
@@ -2033,6 +2047,10 @@ class NarwalClient:
                     or (
                         current_timer is not None
                         and current_timer is not timer_before_verification
+                    )
+                    or (
+                        refreshed
+                        and active_task in self.state.reported_dock_drying_tasks
                     )
                     or (
                         active_task == DOCK_TASK_DRY_MOP
