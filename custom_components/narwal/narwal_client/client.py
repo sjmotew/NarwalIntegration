@@ -2261,7 +2261,7 @@ class NarwalClient:
     async def get_consumable_info(self) -> CommandResponse:
         """Query consumable maintain/replace alert lists (not broadcast)."""
         resp = await self.send_command(TOPIC_CMD_GET_CONSUMABLE_INFO, timeout=15.0)
-        self.state.update_from_consumable_info(resp.data)
+        self.state.update_from_consumable_info(resp.data, resp.raw_payload)
         return resp
 
     async def fetch_map(self) -> MapData:

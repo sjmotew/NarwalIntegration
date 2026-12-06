@@ -488,36 +488,70 @@ def _packed_varints(raw: bytes) -> list[int]:
     return out  # a trailing unterminated varint is incomplete data; drop it
 
 
-def _encode_varint(n: int) -> bytes:
-    out = bytearray()
-    while True:
-        byte = n & 0x7F
-        n >>= 7
-        if n:
-            out.append(byte | 0x80)
+def _read_varint(buf: bytes, pos: int) -> tuple[int, int]:
+    """Read one varint at pos; return (value, next_pos). Raises ValueError if cut short."""
+    acc = shift = 0
+    while pos < len(buf):
+        byte = buf[pos]
+        pos += 1
+        acc |= (byte & 0x7F) << shift
+        if not byte & 0x80:
+            return acc, pos
+        shift += 7
+    raise ValueError("truncated varint")
+
+
+def _wire_fields(buf: bytes) -> list[tuple[int, int, int | bytes]]:
+    """Split a protobuf message into (field, wire_type, value) for varint and
+    length-delimited fields. Raises ValueError on any other wire type or bad length."""
+    out: list[tuple[int, int, int | bytes]] = []
+    pos = 0
+    while pos < len(buf):
+        key, pos = _read_varint(buf, pos)
+        field_no, wire_type = key >> 3, key & 7
+        if wire_type == 0:
+            value, pos = _read_varint(buf, pos)
+            out.append((field_no, 0, value))
+        elif wire_type == 2:
+            length, pos = _read_varint(buf, pos)
+            if pos + length > len(buf):
+                raise ValueError("truncated field")
+            out.append((field_no, 2, buf[pos : pos + length]))
+            pos += length
         else:
-            out.append(byte)
-            return bytes(out)
+            raise ValueError(f"wire type {wire_type}")
+    return out
 
 
-def _reencode_varint_message(msg: dict[str, Any]) -> bytes:
-    """Rebuild the bytes of a bbp-decoded message whose fields are all varints.
+def consumable_lists_from_wire(raw: bytes) -> tuple[list[int], list[int]] | None:
+    """Read maintainItems and replaceItems from a get_consumable_info answer's bytes.
 
-    Returns b"" when any field is not a non-negative int (or a list of them): such a
-    message was not a misread packed field, and guessing its bytes would invent ids.
+    {1: ConsumableInfoPayload{1: maintainItems[], 2: replaceItems[]}}. Reading the
+    wire avoids blackboxprotobuf's guesses: a short packed list can decode as a
+    nested message ([8, 10] is 08 0A, read as {"1": 10}) or as a fixed32 (#199).
+    Returns None for anything that is not that shape, such as a result code or the
+    envelope of scalars some firmware sends (#99), so the caller keeps what it has.
     """
-    out = bytearray()
-    for key, value in msg.items():
-        try:
-            field_no = int(key)
-        except (TypeError, ValueError):
-            return b""
-        values = value if isinstance(value, list) else [value]
-        for v in values:
-            if isinstance(v, bool) or not isinstance(v, int) or v < 0 or field_no < 1:
-                return b""
-            out += _encode_varint(field_no << 3) + _encode_varint(v)
-    return bytes(out)
+    if not raw:
+        return None  # an empty answer is not the {1: {}} "nothing due" answer
+    try:
+        top = _wire_fields(raw)
+        if any(f != 1 or wt != 2 for f, wt, _ in top):
+            return None
+        maintain: list[int] = []
+        replace: list[int] = []
+        for _, _, body in top:
+            for field_no, wire_type, value in _wire_fields(body):  # type: ignore[arg-type]
+                if field_no not in (1, 2):
+                    return None
+                target = maintain if field_no == 1 else replace
+                if wire_type == 2:
+                    target.extend(_packed_varints(value))  # type: ignore[arg-type]
+                else:
+                    target.append(value)  # type: ignore[arg-type]
+    except ValueError:
+        return None
+    return [n for n in maintain if n], [n for n in replace if n]
 
 
 def _enum_int_list(val: Any) -> list[int]:
@@ -534,10 +568,6 @@ def _enum_int_list(val: Any) -> list[int]:
     elif isinstance(val, str):
         # bbp decodes the blob as latin-1, so each code point is one byte.
         items = _packed_varints(val.encode("latin-1", "ignore"))
-    elif isinstance(val, dict):
-        # A short packed field can also parse as a nested message: [8, 10] is the
-        # bytes 08 0A, which bbp reads as {"1": 10}. Re-encode it and unpack (#199).
-        items = _packed_varints(_reencode_varint_message(val))
     elif isinstance(val, list):
         items = val
     else:
@@ -2279,7 +2309,9 @@ class NarwalState:
         if "3" in decoded:
             self.download_status = int(decoded["3"])
 
-    def update_from_consumable_info(self, decoded: dict[str, Any]) -> None:
+    def update_from_consumable_info(
+        self, decoded: dict[str, Any], raw: bytes | None = None
+    ) -> None:
         """Parse a consumable/get_consumable_info response into maintain/replace alert lists.
 
         {1: ConsumableInfoPayload{1: maintainItems[], 2: replaceItems[]}}; an empty
@@ -2288,10 +2320,16 @@ class NarwalState:
         Not every firmware sends that shape: a Flow 2 (v01.09.09.05) answers with an
         envelope whose field 3 is the firmware string and whose field 1 holds five
         scalar fields rather than two repeated id lists, so subfields 1 and 2 parse
-        into ids that do not exist. Such a payload is recognised by keys outside
-        that shape; the raw decode is kept and the previous lists stand.
+        into ids that do not exist. Given the answer's bytes, the lists are read
+        from the wire and any other shape leaves the previous lists standing (#199);
+        the decoded dict is the fallback for callers without them.
         """
         self.raw_consumable_info = decoded
+        if raw is not None:
+            lists = consumable_lists_from_wire(raw)
+            if lists is not None:
+                self.maintain_items, self.replace_items = lists
+            return
         payload = decoded.get("1")
         if not isinstance(payload, dict):
             payload = {}

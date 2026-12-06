@@ -3526,3 +3526,20 @@ class TestFetchSavedMapIds:
     ) -> None:
         with pytest.raises(NarwalCommandError):
             await self._client(data, result_code).fetch_saved_map_ids()
+
+
+class TestConsumableInfoFromWire:
+    """get_consumable_info reads the alert lists from the answer's bytes (#199)."""
+
+    async def test_lists_come_from_the_raw_payload(self) -> None:
+        from narwal_client.models import CommandResponse
+
+        client = NarwalClient("10.0.0.1")
+        # 0A 07 | 0A 02 08 0A | 12 01 14  ->  maintain [8, 10], replace [20]
+        raw = bytes([0x0A, 0x07, 0x0A, 0x02, 0x08, 0x0A, 0x12, 0x01, 0x14])
+        resp = CommandResponse(data={"1": {"1": {"1": 10}, "2": "\x14"}}, raw_payload=raw)
+        with patch.object(client, "send_command", AsyncMock(return_value=resp)):
+            await client.get_consumable_info()
+
+        assert client.state.maintain_items == [8, 10]
+        assert client.state.replace_items == [20]
