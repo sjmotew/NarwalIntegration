@@ -3241,6 +3241,48 @@ class TestBroadcastDumpLogging:
         assert not [r for r in caplog.records if "DUMP " in r.getMessage()]
 
 
+class TestAccountIdRedactedInLogs:
+    """base_status field 13 is the bound Narwal account UUID; logs end up on public issues."""
+
+    _UUID = "0f3c2a9e-account-uuid"
+
+    @pytest.mark.asyncio
+    async def test_base_status_dump_redacts_field_13(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        client = NarwalClient("10.0.0.1")
+        client.device_id = "abc123"
+        frame = build_frame("/QoEsI5qYXO/abc123/status/robot_base_status", b"")
+        decoded = {"2": 0, "13": self._UUID}
+
+        with caplog.at_level(logging.DEBUG, logger="narwal_client.client"):
+            with patch.object(client, "_decode_protobuf", return_value=decoded):
+                await client._handle_message(frame)
+
+        dumps = [r.getMessage() for r in caplog.records if "DUMP " in r.getMessage()]
+        assert dumps and dumps[0].startswith("DUMP status/robot_base_status: ")
+        assert self._UUID not in caplog.text
+        assert "'13': '**REDACTED**'" in dumps[0]
+        assert decoded["13"] == self._UUID  # only the logged copy changes
+        assert client.state.binded_uuid == self._UUID
+
+    @pytest.mark.asyncio
+    async def test_get_status_log_redacts_field_13(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        from narwal_client.models import CommandResponse
+
+        client = NarwalClient("10.0.0.1")
+        resp = CommandResponse(data={"1": 1, "2": {"2": 0, "13": self._UUID}})
+        with caplog.at_level(logging.DEBUG, logger="narwal_client.client"):
+            with patch.object(client, "send_command", AsyncMock(return_value=resp)):
+                await client.get_status()
+
+        assert "get_status response" in caplog.text
+        assert self._UUID not in caplog.text
+        assert client.state.binded_uuid == self._UUID
+
+
 class TestDockedRobotIsLeftAlone:
     """A docked robot's silence is its duty cycle, not sleep (#90).
 

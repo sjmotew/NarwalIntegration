@@ -244,6 +244,21 @@ def _base_status_dock_evidence(decoded: dict[str, Any] | object) -> bool | None:
     return None
 
 
+_REDACTED = "**REDACTED**"
+
+
+def _log_safe_base_status(payload: Any) -> Any:
+    """Return a robot_base_status payload safe to write to the log.
+
+    Field 13 is the UUID of the Narwal account the robot is bound to. Debug logs
+    are what owners attach to public issues, and diagnostics already redact it as
+    binded_uuid, so the log must not leak it either. Only a copy is changed.
+    """
+    if isinstance(payload, dict) and "13" in payload:
+        return {**payload, "13": _REDACTED}
+    return payload
+
+
 def _base_status_payload(response: CommandResponse) -> dict[str, Any] | None:
     """Return the decoded robot_base_status payload from a command response."""
     if not isinstance(response.data, dict):
@@ -794,9 +809,16 @@ class NarwalClient:
         # Full decoded payload, DEBUG only. tools/narwal_capture.py and
         # tools/coverage_probe.py parse exactly this "DUMP <topic>: <payload>"
         # shape out of `ha core logs`, so the prefix is a contract — see
-        # tools/CAPTURE_GUIDE.md. %r is formatted lazily, so a non-debug
-        # install pays nothing for it.
-        _LOGGER.debug("DUMP %s: %r", short_topic, decoded)
+        # tools/CAPTURE_GUIDE.md. The account UUID (base_status field 13) is
+        # redacted; the guard keeps a non-debug install from paying for that.
+        if _LOGGER.isEnabledFor(logging.DEBUG):
+            _LOGGER.debug(
+                "DUMP %s: %r",
+                short_topic,
+                _log_safe_base_status(decoded)
+                if short_topic == "status/robot_base_status"
+                else decoded,
+            )
 
         if short_topic == "status/working_status":
             self._update_from_working_status_broadcast(decoded)
@@ -2238,7 +2260,7 @@ class NarwalClient:
                 full_update,
                 status_data.get("3") if isinstance(status_data, dict) else None,
                 status_data.get("2") if isinstance(status_data, dict) else None,
-                status_data,
+                _log_safe_base_status(status_data),
             )
             if full_update:
                 self.state.update_from_base_status(status_data)

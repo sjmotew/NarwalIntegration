@@ -51,5 +51,9 @@ a time. It contains:
 **product key is deliberately kept**: it identifies a model, not a person, and it is usually the
 answer.
 
+Debug logs are not run through the same redaction. From v1.0.13 the Narwal account UUID is
+masked in the logged `robot_base_status` payloads, but a log can still contain your device ID and
+your robot's IP address. Read a log before attaching it to a public issue.
+
 If your robot reports a product key this integration doesn't know, say so in the issue. That
 alone is often a one-line fix.
