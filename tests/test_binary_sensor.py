@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import pytest
+
 import tests.ha_stubs
 
 tests.ha_stubs.install()
@@ -139,6 +141,83 @@ def test_consumable_alert_single_item_scalar_still_alerts() -> None:
     assert repl.value_fn(s) is True
     assert repl.attrs_fn(s)["items"] == ["dust bag"]
     assert repl.attrs_fn(s)["unknown_ids"] == []
+
+
+# The envelope some firmware sends instead of the two id lists (#99, #199).
+_CONSUMABLE_ENVELOPE = {
+    "1": {"1": 1000, "2": 1000, "3": 1000, "5": 1000, "6": 1000},
+    "2": 30000,
+    "3": "v01.09.07.06",
+}
+
+
+def test_consumable_envelope_keeps_previous_alerts() -> None:
+    """An envelope between two genuine answers must not clear a real alert (#199).
+
+    A Flow (AX12, v01.09.07.06) alternates genuine answers with the envelope; each
+    envelope overwrote the lists, so replacement_required flapped all day.
+    """
+    repl = _DESCS["replacement_required"]
+    s = NarwalState()
+    s.update_from_base_status({"2": 0})
+    s.update_from_consumable_info({"1": {"1": [], "2": 20}})
+    assert repl.value_fn(s) is True
+
+    s.update_from_consumable_info(_CONSUMABLE_ENVELOPE)
+
+    assert s.replace_items == [20]
+    assert repl.value_fn(s) is True
+    assert repl.attrs_fn(s)["unknown_ids"] == []
+    assert s.raw_consumable_info == _CONSUMABLE_ENVELOPE  # still visible in diagnostics
+
+
+def test_consumable_envelope_first_leaves_lists_empty() -> None:
+    """An envelope before any genuine answer raises nothing and reports no phantom id."""
+    maint = _DESCS["maintenance_required"]
+    s = NarwalState()
+    s.update_from_base_status({"2": 0})
+    s.update_from_consumable_info(_CONSUMABLE_ENVELOPE)
+
+    assert s.maintain_items == [] and s.replace_items == []
+    assert maint.value_fn(s) is False
+    assert maint.attrs_fn(s)["unknown_ids"] == []
+
+
+def test_consumable_empty_answer_still_clears() -> None:
+    """A genuine empty answer is not the envelope: it clears a resolved alert."""
+    s = NarwalState()
+    s.update_from_consumable_info({"1": {"1": [2], "2": [8]}})
+    s.update_from_consumable_info({"1": {}})
+    assert s.maintain_items == [] and s.replace_items == []
+
+
+def test_packed_list_misread_as_message_is_decoded() -> None:
+    """bbp reads the packed bytes 08 0A ([8, 10]) as the message {"1": 10} (#199)."""
+    maint = _DESCS["maintenance_required"]
+    s = NarwalState()
+    s.update_from_base_status({"2": 0})
+    s.update_from_consumable_info({"1": {"1": {"1": 10}, "2": ""}})
+
+    assert s.maintain_items == [8, 10]
+    assert s.replace_items == [20]
+    assert maint.attrs_fn(s)["items"] == ["side distance sensor", "anti-winding brush"]
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ({"1": 10}, [8, 10]),
+        ({"1": [10, 20]}, [8, 10, 8, 20]),  # bytes 08 0A 08 14
+        ({"2": 300}, [16, 300]),  # multi-byte varint value
+        ({"1": {"1": 5}}, []),  # a real nested message is not guessed at
+        ({"1": "text"}, []),
+        ({"1": -1}, []),
+    ],
+)
+def test_enum_int_list_reencodes_misread_message(message, expected) -> None:
+    from narwal_client.models import _enum_int_list
+
+    assert _enum_int_list(message) == expected
 
 
 def test_station_problem_sensors_belong_to_dock_device() -> None:

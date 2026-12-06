@@ -488,6 +488,38 @@ def _packed_varints(raw: bytes) -> list[int]:
     return out  # a trailing unterminated varint is incomplete data; drop it
 
 
+def _encode_varint(n: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte = n & 0x7F
+        n >>= 7
+        if n:
+            out.append(byte | 0x80)
+        else:
+            out.append(byte)
+            return bytes(out)
+
+
+def _reencode_varint_message(msg: dict[str, Any]) -> bytes:
+    """Rebuild the bytes of a bbp-decoded message whose fields are all varints.
+
+    Returns b"" when any field is not a non-negative int (or a list of them): such a
+    message was not a misread packed field, and guessing its bytes would invent ids.
+    """
+    out = bytearray()
+    for key, value in msg.items():
+        try:
+            field_no = int(key)
+        except (TypeError, ValueError):
+            return b""
+        values = value if isinstance(value, list) else [value]
+        for v in values:
+            if isinstance(v, bool) or not isinstance(v, int) or v < 0 or field_no < 1:
+                return b""
+            out += _encode_varint(field_no << 3) + _encode_varint(v)
+    return bytes(out)
+
+
 def _enum_int_list(val: Any) -> list[int]:
     """Coerce a bbp repeated field to a list of non-zero ints.
 
@@ -502,6 +534,10 @@ def _enum_int_list(val: Any) -> list[int]:
     elif isinstance(val, str):
         # bbp decodes the blob as latin-1, so each code point is one byte.
         items = _packed_varints(val.encode("latin-1", "ignore"))
+    elif isinstance(val, dict):
+        # A short packed field can also parse as a nested message: [8, 10] is the
+        # bytes 08 0A, which bbp reads as {"1": 10}. Re-encode it and unpack (#199).
+        items = _packed_varints(_reencode_varint_message(val))
     elif isinstance(val, list):
         items = val
     else:
@@ -2252,12 +2288,17 @@ class NarwalState:
         Not every firmware sends that shape: a Flow 2 (v01.09.09.05) answers with an
         envelope whose field 3 is the firmware string and whose field 1 holds five
         scalar fields rather than two repeated id lists, so subfields 1 and 2 parse
-        into ids that do not exist. The raw decode is kept so such a payload can be
-        recognised; consumers are expected to validate ids against the enums.
+        into ids that do not exist. Such a payload is recognised by keys outside
+        that shape; the raw decode is kept and the previous lists stand.
         """
         self.raw_consumable_info = decoded
         payload = decoded.get("1")
         if not isinstance(payload, dict):
             payload = {}
+        if set(decoded) - {"1"} or set(payload) - {"1", "2"}:
+            # The envelope carries no alert lists, and it alternates with genuine
+            # answers (#99, #199): overwriting the lists from it cleared a real alert
+            # until the next good poll, so the problem sensors flapped all day.
+            return
         self.maintain_items = _enum_int_list(payload.get("1"))
         self.replace_items = _enum_int_list(payload.get("2"))
