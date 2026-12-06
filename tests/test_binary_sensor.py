@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock
 
+import pytest
+
 import tests.ha_stubs
 
 tests.ha_stubs.install()
@@ -139,6 +141,123 @@ def test_consumable_alert_single_item_scalar_still_alerts() -> None:
     assert repl.value_fn(s) is True
     assert repl.attrs_fn(s)["items"] == ["dust bag"]
     assert repl.attrs_fn(s)["unknown_ids"] == []
+
+
+# The envelope some firmware sends instead of the two id lists (#99, #199).
+_CONSUMABLE_ENVELOPE = {
+    "1": {"1": 1000, "2": 1000, "3": 1000, "5": 1000, "6": 1000},
+    "2": 30000,
+    "3": "v01.09.07.06",
+}
+
+
+def test_consumable_envelope_keeps_previous_alerts() -> None:
+    """An envelope between two genuine answers must not clear a real alert (#199).
+
+    A Flow (AX12, v01.09.07.06) alternates genuine answers with the envelope; each
+    envelope overwrote the lists, so replacement_required flapped all day.
+    """
+    repl = _DESCS["replacement_required"]
+    s = NarwalState()
+    s.update_from_base_status({"2": 0})
+    s.update_from_consumable_info({"1": {"1": [], "2": 20}})
+    assert repl.value_fn(s) is True
+
+    s.update_from_consumable_info(_CONSUMABLE_ENVELOPE)
+
+    assert s.replace_items == [20]
+    assert repl.value_fn(s) is True
+    assert repl.attrs_fn(s)["unknown_ids"] == []
+    assert s.raw_consumable_info == _CONSUMABLE_ENVELOPE  # still visible in diagnostics
+
+
+def test_consumable_envelope_first_leaves_lists_empty() -> None:
+    """An envelope before any genuine answer raises nothing and reports no phantom id."""
+    maint = _DESCS["maintenance_required"]
+    s = NarwalState()
+    s.update_from_base_status({"2": 0})
+    s.update_from_consumable_info(_CONSUMABLE_ENVELOPE)
+
+    assert s.maintain_items == [] and s.replace_items == []
+    assert maint.value_fn(s) is False
+    assert maint.attrs_fn(s)["unknown_ids"] == []
+
+
+def test_consumable_empty_answer_still_clears() -> None:
+    """A genuine empty answer is not the envelope: it clears a resolved alert."""
+    s = NarwalState()
+    s.update_from_consumable_info({"1": {"1": [2], "2": [8]}})
+    s.update_from_consumable_info({"1": {}})
+    assert s.maintain_items == [] and s.replace_items == []
+
+
+def _consumable_wire(maintain: bytes = b"", replace: bytes = b"") -> bytes:
+    """Encode {1: {1: <maintain field bytes>, 2: <replace field bytes>}}."""
+    inner = maintain + replace
+    return bytes([0x0A, len(inner)]) + inner
+
+
+# Fields as the robot sends them: tag, then a packed list or a single varint.
+_PACKED_MAINTAIN_8_10 = bytes([0x0A, 0x02, 0x08, 0x0A])  # bbp: {"1": 10}
+_PACKED_REPLACE_20 = bytes([0x12, 0x01, 0x14])  # bbp: ""
+_ENVELOPE_WIRE = (
+    bytes([0x0A, 0x0F])
+    + bytes([0x08, 0xE8, 0x07, 0x10, 0xE8, 0x07, 0x18, 0xE8, 0x07,
+             0x28, 0xE8, 0x07, 0x30, 0xE8, 0x07])
+    + bytes([0x10, 0xB0, 0xEA, 0x01])  # 2: 30000
+    + bytes([0x1A, 0x03]) + b"v01"  # 3: firmware string
+)
+
+
+def test_packed_list_misread_as_message_is_read_from_the_wire() -> None:
+    """The robot's bytes 08 0A are [8, 10]; bbp reads them as {"1": 10} (#199)."""
+    maint = _DESCS["maintenance_required"]
+    s = NarwalState()
+    s.update_from_base_status({"2": 0})
+    s.update_from_consumable_info(
+        {"1": {"1": {"1": 10}, "2": ""}},
+        _consumable_wire(_PACKED_MAINTAIN_8_10, _PACKED_REPLACE_20),
+    )
+
+    assert s.maintain_items == [8, 10]
+    assert s.replace_items == [20]
+    assert maint.attrs_fn(s)["items"] == ["side distance sensor", "anti-winding brush"]
+
+
+def test_envelope_bytes_keep_previous_alerts() -> None:
+    s = NarwalState()
+    s.update_from_consumable_info({}, _consumable_wire(b"", _PACKED_REPLACE_20))
+    s.update_from_consumable_info(_CONSUMABLE_ENVELOPE, _ENVELOPE_WIRE)
+    assert s.replace_items == [20]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        # bbp can read 15 01 02 03 04 as a fixed32 field; the wire says [21, 1, 2, 3, 4].
+        (_consumable_wire(b"", bytes([0x12, 0x05, 0x15, 0x01, 0x02, 0x03, 0x04])),
+         ([], [21, 1, 2, 3, 4])),
+        (_consumable_wire(b"", bytes([0x10, 0x08])), ([], [8])),  # single scalar
+        (_consumable_wire(bytes([0x0A, 0x02, 0x81, 0x01])), ([129], [])),  # 2-byte id
+        (bytes([0x0A, 0x00]), ([], [])),  # {1: {}}: nothing due
+        (_ENVELOPE_WIRE, None),
+        (bytes([0x08, 0x03]), None),  # a result code, not a data answer
+        (b"", None),
+        (bytes([0x0A, 0x05, 0x12, 0x09, 0x01]), None),  # truncated
+    ],
+)
+def test_consumable_lists_from_wire(raw, expected) -> None:
+    from narwal_client.models import consumable_lists_from_wire
+
+    assert consumable_lists_from_wire(raw) == expected
+
+
+def test_result_code_answer_keeps_previous_alerts() -> None:
+    """A result-code answer used to clear both lists; with the bytes it does not."""
+    s = NarwalState()
+    s.update_from_consumable_info({}, _consumable_wire(b"", _PACKED_REPLACE_20))
+    s.update_from_consumable_info({"1": 3}, bytes([0x08, 0x03]))
+    assert s.replace_items == [20]
 
 
 def test_station_problem_sensors_belong_to_dock_device() -> None:

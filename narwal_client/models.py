@@ -488,6 +488,72 @@ def _packed_varints(raw: bytes) -> list[int]:
     return out  # a trailing unterminated varint is incomplete data; drop it
 
 
+def _read_varint(buf: bytes, pos: int) -> tuple[int, int]:
+    """Read one varint at pos; return (value, next_pos). Raises ValueError if cut short."""
+    acc = shift = 0
+    while pos < len(buf):
+        byte = buf[pos]
+        pos += 1
+        acc |= (byte & 0x7F) << shift
+        if not byte & 0x80:
+            return acc, pos
+        shift += 7
+    raise ValueError("truncated varint")
+
+
+def _wire_fields(buf: bytes) -> list[tuple[int, int, int | bytes]]:
+    """Split a protobuf message into (field, wire_type, value) for varint and
+    length-delimited fields. Raises ValueError on any other wire type or bad length."""
+    out: list[tuple[int, int, int | bytes]] = []
+    pos = 0
+    while pos < len(buf):
+        key, pos = _read_varint(buf, pos)
+        field_no, wire_type = key >> 3, key & 7
+        if wire_type == 0:
+            value, pos = _read_varint(buf, pos)
+            out.append((field_no, 0, value))
+        elif wire_type == 2:
+            length, pos = _read_varint(buf, pos)
+            if pos + length > len(buf):
+                raise ValueError("truncated field")
+            out.append((field_no, 2, buf[pos : pos + length]))
+            pos += length
+        else:
+            raise ValueError(f"wire type {wire_type}")
+    return out
+
+
+def consumable_lists_from_wire(raw: bytes) -> tuple[list[int], list[int]] | None:
+    """Read maintainItems and replaceItems from a get_consumable_info answer's bytes.
+
+    {1: ConsumableInfoPayload{1: maintainItems[], 2: replaceItems[]}}. Reading the
+    wire avoids blackboxprotobuf's guesses: a short packed list can decode as a
+    nested message ([8, 10] is 08 0A, read as {"1": 10}) or as a fixed32 (#199).
+    Returns None for anything that is not that shape, such as a result code or the
+    envelope of scalars some firmware sends (#99), so the caller keeps what it has.
+    """
+    if not raw:
+        return None  # an empty answer is not the {1: {}} "nothing due" answer
+    try:
+        top = _wire_fields(raw)
+        if any(f != 1 or wt != 2 for f, wt, _ in top):
+            return None
+        maintain: list[int] = []
+        replace: list[int] = []
+        for _, _, body in top:
+            for field_no, wire_type, value in _wire_fields(body):  # type: ignore[arg-type]
+                if field_no not in (1, 2):
+                    return None
+                target = maintain if field_no == 1 else replace
+                if wire_type == 2:
+                    target.extend(_packed_varints(value))  # type: ignore[arg-type]
+                else:
+                    target.append(value)  # type: ignore[arg-type]
+    except ValueError:
+        return None
+    return [n for n in maintain if n], [n for n in replace if n]
+
+
 def _enum_int_list(val: Any) -> list[int]:
     """Coerce a bbp repeated field to a list of non-zero ints.
 
@@ -2243,7 +2309,9 @@ class NarwalState:
         if "3" in decoded:
             self.download_status = int(decoded["3"])
 
-    def update_from_consumable_info(self, decoded: dict[str, Any]) -> None:
+    def update_from_consumable_info(
+        self, decoded: dict[str, Any], raw: bytes | None = None
+    ) -> None:
         """Parse a consumable/get_consumable_info response into maintain/replace alert lists.
 
         {1: ConsumableInfoPayload{1: maintainItems[], 2: replaceItems[]}}; an empty
@@ -2252,12 +2320,23 @@ class NarwalState:
         Not every firmware sends that shape: a Flow 2 (v01.09.09.05) answers with an
         envelope whose field 3 is the firmware string and whose field 1 holds five
         scalar fields rather than two repeated id lists, so subfields 1 and 2 parse
-        into ids that do not exist. The raw decode is kept so such a payload can be
-        recognised; consumers are expected to validate ids against the enums.
+        into ids that do not exist. Given the answer's bytes, the lists are read
+        from the wire and any other shape leaves the previous lists standing (#199);
+        the decoded dict is the fallback for callers without them.
         """
         self.raw_consumable_info = decoded
+        if raw is not None:
+            lists = consumable_lists_from_wire(raw)
+            if lists is not None:
+                self.maintain_items, self.replace_items = lists
+            return
         payload = decoded.get("1")
         if not isinstance(payload, dict):
             payload = {}
+        if set(decoded) - {"1"} or set(payload) - {"1", "2"}:
+            # The envelope carries no alert lists, and it alternates with genuine
+            # answers (#99, #199): overwriting the lists from it cleared a real alert
+            # until the next good poll, so the problem sensors flapped all day.
+            return
         self.maintain_items = _enum_int_list(payload.get("1"))
         self.replace_items = _enum_int_list(payload.get("2"))
