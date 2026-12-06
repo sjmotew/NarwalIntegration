@@ -27,6 +27,7 @@ change that can alter the behaviour of an existing automation or dashboard.
 
 - **Added:** `vacuum.send_command` writes a raw topic and `narwal.get_topic_response` reads one and returns the robot's reply, for settings with no entity such as the Freo 20 wake word or the robot timezone ([#156](https://github.com/sjmotew/NarwalIntegration/pull/156), @d1ggs). [Guide](docs/SEND-COMMAND.md).
 - **Added:** the map camera has a `rooms` attribute, `{room_id: {x0, y0, x1, y1, pos_x, pos_y, name}}` in map grid coordinates, the room bounding boxes and label positions that map cards such as the Xiaomi Vacuum Map Card read for room selection ([#184](https://github.com/sjmotew/NarwalIntegration/pull/184), [#170](https://github.com/sjmotew/NarwalIntegration/issues/170), @martin-st-81; see [docs/MAP-CARD.md](docs/MAP-CARD.md)).
+- **Added:** each room in the map camera's `rooms` attribute carries an `outline`, the room's boundary polygon in grid coordinates, so map cards can select an L- or U-shaped room without its bounding box covering the rooms it wraps around. The key is omitted for a room without one ([#197](https://github.com/sjmotew/NarwalIntegration/pull/197), @martin-st-81; see [docs/MAP-CARD.md](docs/MAP-CARD.md)).
 
 ## [v1.0.12] — 2026-11-13
 

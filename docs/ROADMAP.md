@@ -6,12 +6,23 @@ evidence are in [PROTOCOL.md §11](PROTOCOL.md#11-open-questions). Work targeted
 release is tracked on the repository's
 [milestones](https://github.com/sjmotew/NarwalIntegration/milestones).
 
-## Next
+## Where this integration ends
 
-1. **Repair issues.** The integration raises a repair only for an invalidated area mapping. v1.0.8 renamed suction tiers and removed a sensor; changes like that should surface as repairs rather than release-notes prose.
-2. **Multi-floor map switching** ([#43](https://github.com/sjmotew/NarwalIntegration/issues/43)). The only substantial unimplemented request, now tractable through the `map_id` plumbing that landed with the room profiles.
-3. **Last-clean sensors** ([#32](https://github.com/sjmotew/NarwalIntegration/issues/32)).
-4. **Home Assistant 2027.8 deprecations.** `via_device` in the entity device info and `async_get_device` in setup both log deprecation warnings on current HA; both need replacing before that release.
+**v1.1.0 is the last feature release.** The integration is complete when everything the
+supported models expose over the local socket is available in Home Assistant and works
+without a Narwal cloud account. After v1.1.0 the core is in maintenance: bug reports, newly
+supported models and Home Assistant deprecations, nothing else. **Local-only is the gate**:
+a feature that needs a Narwal cloud login does not go in the core, however useful.
+
+| Release | Scope |
+|---|---|
+| **v1.0.13** | In progress. Floor switches made in the app, room names and areas in `narwal.clean_rooms`, map-card attributes, raw topic commands, consumable-alert fixes ([milestone](https://github.com/sjmotew/NarwalIntegration/milestone/2)) |
+| **v1.0.14** | The cleaning mode stays visible during a clean ([#198](https://github.com/sjmotew/NarwalIntegration/issues/198)), an error sensor from the robot's fault reports ([#166](https://github.com/sjmotew/NarwalIntegration/issues/166)), dock-task stop results ([#173](https://github.com/sjmotew/NarwalIntegration/issues/173)), a last-clean time sensor ([#32](https://github.com/sjmotew/NarwalIntegration/issues/32)), Z10 Ultra dock state ([#185](https://github.com/sjmotew/NarwalIntegration/issues/185)) |
+| **v1.1.0** | Feature freeze. The Home Assistant 2027.8 deprecations, which raise the minimum Home Assistant version to 2026.8 ([#192](https://github.com/sjmotew/NarwalIntegration/issues/192)); switching floors from Home Assistant ([#43](https://github.com/sjmotew/NarwalIntegration/issues/43)); repair issues for breaking changes; separate vacuum and mop passes if the change stays small ([#167](https://github.com/sjmotew/NarwalIntegration/issues/167)) |
+
+Questions that need a capture from an owner carry the
+[`needs-capture`](https://github.com/sjmotew/NarwalIntegration/labels/needs-capture) label and sit
+on no milestone until the capture arrives.
 
 ## On hold
 
@@ -19,25 +30,45 @@ Researched and probed, parked pending further reverse engineering.
 
 | Feature | Status | Blocker |
 |---|---|---|
-| **Camera snapshots** | Client method works: refused while docked, about 2.4 frames/s of ~170 KB AES-CBC frames while the robot is off the dock (measured 2026-11-14, [PROTOCOL.md](PROTOCOL.md#developer)) | Image data is **AES-encrypted**. A community setup ([Discussion #163](https://github.com/sjmotew/NarwalIntegration/discussions/163), @marczukmichal) obtains the per-device RSA key and IV from the Narwal cloud account once and decrypts locally; the local `take_picture` frames match that file layout (256-byte RSA-wrapped key + AES-CBC body), so the same key should unlock them; that route needs a cloud login, so it belongs in an optional companion, not the core integration |
+| **Camera snapshots** | Client method works: refused while docked, about 2.4 frames/s of ~170 KB AES-CBC frames while the robot is off the dock (measured 2026-11-14, [PROTOCOL.md](PROTOCOL.md#developer)) | Image data is **AES-encrypted** with a per-device key from the Narwal cloud ([Discussion #163](https://github.com/sjmotew/NarwalIntegration/discussions/163), @marczukmichal). Needs a cloud login, so it belongs in the companion project below |
 | **Camera LED control** | Partial response from robot | Correct payload format unconfirmed; needs idle-state testing |
 | **Vision obstacle overlay** | Built, tested, removed | Robot broadcasts raw AI candidates (3 to 6× more than the app shows), not confirmed detections. Unusable for a map overlay |
-| **Patrol / cruise mode** | Topics identified in APK | Not yet probed; depends on the camera working first |
-| **Live video** | App uses an Agora session with cloud-issued tokens | Cloud-dependent by design. A community add-on joins the session with the Agora Python server SDK and serves frames to a dashboard ([Discussion #163](https://github.com/sjmotew/NarwalIntegration/discussions/163), @marczukmichal, code at marczukmichal/narwal-freo20-ha); the same caveat as the snapshot key applies |
+| **Patrol / cruise mode** | Topics identified in APK | Not yet probed. Local, so it can still land in the core if a probe shows it works |
+| **Live video** | App uses an Agora session with cloud-issued tokens | Cloud-dependent by design; a community add-on exists ([Discussion #163](https://github.com/sjmotew/NarwalIntegration/discussions/163), code at marczukmichal/narwal-freo20-ha). Companion project |
 
-## Further out
+## Companion project: the robot as a security patrol
 
-**Camera as a home-security monitor.** The onboard camera, driven from Home Assistant automations: a motion or door sensor fires, the robot is sent to that area (patrol / cruise, or a room clean with a zero-work profile as a fallback), and it streams video, takes pictures, or plays a sound through its speaker. The pieces and where they stand:
+The most interesting thing this robot can do in a smart home is not cleaning: an alarm or a
+motion sensor fires, the robot drives to that area, takes pictures, sounds an alarm, and
+returns to the dock. That goes beyond the core's local-only scope, so it is planned as a
+**separate project** that builds on this integration rather than a branch of it.
 
-| Piece | Status |
-|---|---|
-| Send the robot to a point or room | Room cleans work today; patrol topics are identified in the APK and unprobed |
-| Still images | Snapshot works, decryption needs the per-device key (above) |
-| Live video | Agora session, cloud tokens; community add-on exists (above) |
-| Sounds | `locate` plays the find-me chime today; the speaker topics for arbitrary audio are unexplored |
-| Return to dock afterwards | Works today |
+**Why separate.** The camera pieces need a Narwal cloud login (the snapshot key, the Agora
+video session), which the core does not accept. The use case also has its own audience,
+release pace and risk profile: a security feature has to fail loudly, a vacuum feature can
+fail quietly. A long-lived branch here would drift from master. A separate repository can
+depend on the core's services and entities and ship on its own schedule.
 
-The local-only promise holds: anything that needs a Narwal cloud login ships as an optional companion add-on or integration, and the core keeps working without it. Community write-ups on these topics go in [Discussions](https://github.com/sjmotew/NarwalIntegration/discussions) under Show and tell; collaboration threads under Ideas.
+**How it fits together.**
+
+| Layer | Where | Status |
+|---|---|---|
+| Send the robot to a room | Core: `narwal.clean_rooms` (rooms, names or areas) | Works today |
+| Send it to a point, or patrol | Core, if the patrol topics probe out locally | Topics identified, unprobed |
+| Sound | Core: `locate` plays the find-me chime; arbitrary audio unexplored | Chime works today |
+| Return to dock | Core | Works today |
+| Still images | Companion: decrypt the local `take_picture` frames with the cloud-issued key | Frame format matches; key needs a cloud login |
+| Live video | Companion: Agora session | Community add-on exists |
+| Trigger and orchestration | Companion: Home Assistant automations or a blueprint (alarm or motion sensor in an area → dispatch → capture → notify → return) | Not started |
+
+**First step without any cloud code:** a Home Assistant blueprint that dispatches the robot to the
+area where a motion sensor or alarm fired and plays the chime, using only the core's services.
+The cloud camera pieces come after, in the companion's own repository. Collaboration happens
+in [Discussions](https://github.com/sjmotew/NarwalIntegration/discussions) under Ideas
+until that repository exists.
+
+The core's contribution is to keep the local building blocks stable: room dispatch,
+the chime, docking and the robot's position in the map attributes.
 
 ## Open protocol questions, help wanted
 
