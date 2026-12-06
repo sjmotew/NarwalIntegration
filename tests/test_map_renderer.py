@@ -24,6 +24,7 @@ from narwal_client.map_renderer import (
     render_map_png,
     render_overlay,
     room_extents,
+    room_outlines,
 )
 from narwal_client.models import ObstacleInfo
 
@@ -107,9 +108,7 @@ class TestRenderBaseMap:
 
         assert result is not None
         assert isinstance(result, Image.Image)
-        # The dock is drawn as a white circle — check that the center pixel
-        # at the dock position (Y-flipped) is white or near-white
-        dock_px_y = height - 1 - 15  # Y-flip
+        dock_px_y = height - 1 - 15
         dock_px = int(round(15 * MAP_RENDER_SCALE + (MAP_RENDER_SCALE / 2)))
         dock_py = int(round(dock_px_y * MAP_RENDER_SCALE + (MAP_RENDER_SCALE / 2)))
         region = [
@@ -161,7 +160,6 @@ class TestRenderOverlay:
 
         assert isinstance(result, bytes)
         assert len(result) > 0
-        # Verify it's a valid PNG (starts with PNG signature)
         assert result[:8] == b"\x89PNG\r\n\x1a\n"
 
     def test_with_trail(self) -> None:
@@ -193,7 +191,6 @@ class TestRenderOverlay:
     def test_does_not_modify_base(self) -> None:
         """render_overlay does not mutate the base image."""
         base = self._make_base_image()
-        # Save original pixel for comparison
         original_pixel = base.getpixel((15, 15))
 
         render_overlay(
@@ -225,7 +222,6 @@ class TestRenderOverlay:
 
         assert isinstance(png, bytes)
         assert png[:8] == b"\x89PNG\r\n\x1a\n"
-        # Verify we can open the PNG
         from PIL import Image
         img = Image.open(io.BytesIO(png))
         assert img.size == (width * MAP_RENDER_SCALE, height * MAP_RENDER_SCALE)
@@ -260,7 +256,6 @@ class TestObstacleRendering:
         obstacles = [
             ObstacleInfo(id=1, type_id=14, center_x=5.0, center_y=5.0, width=6.0, height=4.0),
         ]
-        # origin (0,0) so grid coords = center coords
         result = render_base_map(
             compressed, width, height,
             obstacles=obstacles, origin_x=0, origin_y=0,
@@ -271,19 +266,19 @@ class TestObstacleRendering:
 
     def test_obstacle_type_colors_exist(self) -> None:
         """OBSTACLE_COLORS dict has entries for all furniture enum types."""
-        assert 2 in OBSTACLE_COLORS   # double bed
-        assert 4 in OBSTACLE_COLORS   # dining table
-        assert 14 in OBSTACLE_COLORS  # sofa
-        assert 28 in OBSTACLE_COLORS  # toilet
-        assert 33 in OBSTACLE_COLORS  # washbasin
+        assert 2 in OBSTACLE_COLORS
+        assert 4 in OBSTACLE_COLORS
+        assert 14 in OBSTACLE_COLORS
+        assert 28 in OBSTACLE_COLORS
+        assert 33 in OBSTACLE_COLORS
         assert isinstance(OBSTACLE_COLOR_DEFAULT, tuple)
         assert len(OBSTACLE_COLOR_DEFAULT) == 3
 
     def test_obstacle_colors_are_distinct(self) -> None:
         """Different obstacle categories have distinct colors."""
-        assert OBSTACLE_COLORS[2] != OBSTACLE_COLORS[14]   # bed != sofa
-        assert OBSTACLE_COLORS[14] != OBSTACLE_COLORS[28]  # sofa != toilet
-        assert OBSTACLE_COLORS[28] != OBSTACLE_COLORS[2]   # toilet != bed
+        assert OBSTACLE_COLORS[2] != OBSTACLE_COLORS[14]
+        assert OBSTACLE_COLORS[14] != OBSTACLE_COLORS[28]
+        assert OBSTACLE_COLORS[28] != OBSTACLE_COLORS[2]
 
     def test_empty_obstacles_same_as_no_obstacles(self) -> None:
         """render_base_map with empty obstacles list produces same output as without."""
@@ -295,7 +290,6 @@ class TestObstacleRendering:
 
         assert result_none is not None
         assert result_empty is not None
-        # Both should produce identical images
         assert list(result_none.getdata()) == list(result_empty.getdata())
 
     def test_out_of_bounds_obstacles_skipped(self) -> None:
@@ -339,7 +333,6 @@ class TestObstacleRendering:
 
         assert result_without is not None
         assert result_with is not None
-        # Images should differ (obstacle drawn on one but not other)
         assert list(result_without.getdata()) != list(result_with.getdata())
 
 
@@ -431,14 +424,11 @@ class TestRoomExtents:
         """Bounds span all room pixels (floor + wall); centroid uses floor only."""
         width, height = 6, 6
         pixels = [0] * (width * height)
-        # Room 1: outer wall ring from (1, 1) to (4, 4), interior floor from (2, 2) to (3, 3)
         for y in range(1, 5):
             for x in range(1, 5):
                 is_wall = x in (1, 4) or y in (1, 4)
                 pixels[y * width + x] = (1 << 8) | (0x10 if is_wall else 0x00)
-        # Room 2: wall-only cell at (5, 0) (no floor pixels)
         pixels[0 * width + 5] = (2 << 8) | 0x10
-        # Unassigned floor/obstacle and empty pixels must be ignored
         pixels[0 * width + 0] = 0x20
         pixels[0 * width + 1] = 0x28
 
@@ -473,3 +463,74 @@ class TestRoomExtents:
         assert room_extents(compressed, 0, 4) == {}
         assert room_extents(compressed, 4, 0) == {}
         assert room_extents(compressed, 4, 4, room_ids=set()) == {}
+
+
+class TestRoomOutlines:
+    """Tests for room_outlines() — polygon boundary extraction."""
+
+    @staticmethod
+    def _point_in_polygon(x: float, y: float, polygon: list[list[float]]) -> bool:
+        """Ray-casting point-in-polygon check."""
+        inside = False
+        n = len(polygon)
+        j = n - 1
+        for i in range(n):
+            xi, yi = polygon[i]
+            xj, yj = polygon[j]
+            if ((yi > y) != (yj > y)) and (
+                x < (xj - xi) * (y - yi) / (yj - yi + 1e-12) + xi
+            ):
+                inside = not inside
+            j = i
+        return inside
+
+    def test_concave_room_polygon_excludes_enclosed_inner_room(self) -> None:
+        """A U-shaped hallway outline wraps around an inner room without overlapping it."""
+        width, height = 8, 8
+        pixels = [0] * (width * height)
+        # Room 12 (U-shaped hallway): x=1..6, y=1..6 except inner bay x=3..6, y=3..4
+        for y in range(1, 7):
+            for x in range(1, 7):
+                if 3 <= x <= 6 and 3 <= y <= 4:
+                    continue
+                pixels[y * width + x] = (12 << 8) | 0x00
+        # Room 1 (enclosed kitchen): x=4..6, y=3..4
+        for y in range(3, 5):
+            for x in range(4, 7):
+                pixels[y * width + x] = (1 << 8) | 0x00
+
+        outlines = room_outlines(_make_compressed_pixels(pixels), width, height)
+
+        assert set(outlines) == {1, 12}
+        assert len(outlines[12]) >= 6
+        assert len(outlines[1]) >= 4
+        # Center of inner room (5.0, 3.5) must lie inside room 1 and outside room 12
+        assert self._point_in_polygon(5.0, 3.5, outlines[1])
+        assert not self._point_in_polygon(5.0, 3.5, outlines[12])
+        # Hallway arm (2.0, 3.5) must lie inside room 12
+        assert self._point_in_polygon(2.0, 3.5, outlines[12])
+
+    def test_filters_by_requested_room_ids(self) -> None:
+        """Only room_ids in the filter set are returned."""
+        width, height = 4, 4
+        pixels = [
+            (1 << 8) if x < 2 else (2 << 8)
+            for _ in range(height)
+            for x in range(width)
+        ]
+
+        outlines = room_outlines(
+            _make_compressed_pixels(pixels), width, height, room_ids={2}
+        )
+
+        assert list(outlines) == [2]
+        assert len(outlines[2]) >= 4
+
+    def test_handles_empty_or_invalid_inputs(self) -> None:
+        """Empty bytes, zero dimensions, or empty filter return empty dict."""
+        compressed = _make_room_grid(4, 4, room_id=1)
+
+        assert room_outlines(b"", 4, 4) == {}
+        assert room_outlines(compressed, 0, 4) == {}
+        assert room_outlines(compressed, 4, 0) == {}
+        assert room_outlines(compressed, 4, 4, room_ids=set()) == {}

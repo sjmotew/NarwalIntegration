@@ -563,24 +563,62 @@ def test_build_rooms_attribute_computes_true_extents_and_handles_duplicate_names
     rooms = _build_rooms_attribute(static_map)
 
     assert set(rooms) == {1, 2}
-    assert rooms[1] == {
-        "x0": 0.0,
-        "y0": 1.0,
-        "x1": 3.0,
-        "y1": 2.0,
-        "pos_x": 1.5,
-        "pos_y": 1.0,
-        "name": "Bedroom",
-    }
-    assert rooms[2] == {
-        "x0": 4.0,
-        "y0": 3.0,
-        "x1": 4.0,
-        "y1": 4.0,
-        "pos_x": 4.0,
-        "pos_y": 3.5,
-        "name": "Bedroom",
-    }
+    assert rooms[1]["x0"] == 0.0
+    assert rooms[1]["y0"] == 1.0
+    assert rooms[1]["x1"] == 3.0
+    assert rooms[1]["y1"] == 2.0
+    assert rooms[1]["pos_x"] == 1.5
+    assert rooms[1]["pos_y"] == 1.0
+    assert rooms[1]["name"] == "Bedroom"
+    assert len(rooms[1]["outline"]) >= 3
+
+    assert rooms[2]["x0"] == 4.0
+    assert rooms[2]["y0"] == 3.0
+    assert rooms[2]["x1"] == 4.0
+    assert rooms[2]["y1"] == 4.0
+    assert rooms[2]["pos_x"] == 4.0
+    assert rooms[2]["pos_y"] == 3.5
+    assert rooms[2]["name"] == "Bedroom"
+    assert len(rooms[2]["outline"]) >= 3
+
+
+def test_build_rooms_attribute_concave_room_outline_avoids_inner_room() -> None:
+    """A U-shaped hallway outline wraps around an enclosed room instead of overlapping it."""
+    width, height = 7, 7
+    grid = [0] * (width * height)
+    # U-shaped hallway (room_id=12) surrounding an inner room (room_id=1) at x=3..4, y=2..4
+    for y in range(1, 6):
+        for x in range(1, 6):
+            if 3 <= x <= 4 and 2 <= y <= 4:
+                grid[y * width + x] = (1 << 8) | 0x00
+            else:
+                grid[y * width + x] = (12 << 8) | 0x00
+
+    static_map = MapData(
+        width=width,
+        height=height,
+        compressed_map=_compress_room_grid(grid),
+        rooms=[
+            RoomInfo(room_id=1, name="Kueche"),
+            RoomInfo(room_id=12, name="Gang"),
+        ],
+    )
+
+    rooms = _build_rooms_attribute(static_map)
+
+    assert set(rooms) == {1, 12}
+    hallway_outline = rooms[12]["outline"]
+    assert len(hallway_outline) >= 6
+    # Verify point (3.5, 3.0) inside Kueche is NOT inside the Gang polygon (ray-casting)
+    px, py = 3.5, 3.0
+    inside = False
+    n = len(hallway_outline)
+    for i in range(n):
+        x1, y1 = hallway_outline[i]
+        x2, y2 = hallway_outline[(i + 1) % n]
+        if ((y1 > py) != (y2 > py)) and (px < (x2 - x1) * (py - y1) / (y2 - y1 + 1e-12) + x1):
+            inside = not inside
+    assert not inside
 
 
 def test_map_card_attributes_include_cached_rooms_when_present() -> None:
@@ -594,6 +632,7 @@ def test_map_card_attributes_include_cached_rooms_when_present() -> None:
             "pos_x": 30.0,
             "pos_y": 40.0,
             "name": "Kitchen",
+            "outline": [[10.0, 20.0], [50.0, 20.0], [50.0, 60.0], [10.0, 60.0]],
         }
     }
 
@@ -641,17 +680,15 @@ async def test_render_populates_rooms_even_when_room_labels_hidden() -> None:
         await camera._async_render(MapDisplayData(robot_x=1.0, robot_y=1.0), ("key",))
 
     assert camera._room_label_points == []
-    assert camera.extra_state_attributes["rooms"] == {
-        3: {
-            "x0": 1.0,
-            "y0": 1.0,
-            "x1": 2.0,
-            "y1": 2.0,
-            "pos_x": 1.5,
-            "pos_y": 1.5,
-            "name": "Living Room",
-        }
-    }
+    room_3 = camera.extra_state_attributes["rooms"][3]
+    assert room_3["x0"] == 1.0
+    assert room_3["y0"] == 1.0
+    assert room_3["x1"] == 2.0
+    assert room_3["y1"] == 2.0
+    assert room_3["pos_x"] == 1.5
+    assert room_3["pos_y"] == 1.5
+    assert room_3["name"] == "Living Room"
+    assert len(room_3["outline"]) >= 3
 
 
 @pytest.mark.parametrize(
