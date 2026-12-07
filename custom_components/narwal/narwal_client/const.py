@@ -377,3 +377,9 @@ class WorkingStatusField(IntEnum):
     AREA = 2  # coveredArea (float32) — m²
     ELAPSED_TIME = 3  # timeConsuming — session elapsed seconds
     REMAINING_TIME = 4  # remainedTime — seconds
+
+
+#: Models whose base_status field 46 names the running dock drying task. They
+#: send no drying timers, so the list is the only way to tell (#171). Read
+#: from two Freo Z Ultra (CX7) units; not verified on any other model.
+DOCK_TASK_LIST_PRODUCT_KEYS = frozenset({"hEA7OEshlx"})
