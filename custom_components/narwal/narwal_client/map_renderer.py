@@ -1223,7 +1223,7 @@ def render_overlay(
         robot_x: Robot X in grid coordinates.
         robot_y: Robot Y in grid coordinates.
         robot_heading: Heading in degrees.
-        trail: Narwal-native display_map trajectory points in grid coordinates.
+        trail: Native display_map trajectory in grid coordinates, with NaN breaks.
         rotation_degrees: Clockwise map rotation in degrees.
         zoom: Centre zoom factor.
         room_labels: Room label centre points in grid coordinates.
@@ -1240,7 +1240,6 @@ def render_overlay(
     original_height = img.height
     scale = img.height / height if height > 0 else 1.0
     map_width = original_width / scale if scale > 0 else original_width
-    max_grid_segment = max(24.0, min(map_width, height) * 0.18)
 
     img = _apply_view_transform(img, rotation_degrees, zoom)
     draw = ImageDraw.Draw(img, "RGBA")
@@ -1266,53 +1265,20 @@ def render_overlay(
         tx, ty = transformed
         return int(round(tx)), int(round(ty))
 
-    # Draw the Narwal-native trajectory, skipping invalid or discontinuous points.
+    # Native gaps are marked with NaNs. Distant consecutive samples can
+    # belong to a continuous cleaning pass.
     if trail and len(trail) >= 2:
         trail_width = max(1, int(round(scale)))
-        previous_grid: tuple[float, float] | None = None
         previous_point: tuple[int, int] | None = None
-        for i in range(len(trail) - 1):
-            grid_x, grid_y = trail[i]
-            if not is_valid_grid_point(grid_x, grid_y):
-                previous_grid = None
-                previous_point = None
-                continue
-
+        for grid_x, grid_y in trail:
             point = final_point(grid_x, grid_y)
-            if point is None:
-                previous_grid = None
-                previous_point = None
-                continue
-
-            if previous_grid is not None and previous_point is not None:
-                distance = math.hypot(
-                    grid_x - previous_grid[0],
-                    grid_y - previous_grid[1],
+            if previous_point is not None and point is not None:
+                draw.line(
+                    [previous_point, point],
+                    fill=(255, 255, 255, 220),
+                    width=trail_width,
                 )
-                if distance <= max_grid_segment:
-                    draw.line(
-                        [previous_point, point],
-                        fill=(255, 255, 255, 220),
-                        width=trail_width,
-                    )
-
-            previous_grid = (grid_x, grid_y)
             previous_point = point
-
-        last_grid_x, last_grid_y = trail[-1]
-        if previous_grid is not None and is_valid_grid_point(last_grid_x, last_grid_y):
-            last_point = final_point(last_grid_x, last_grid_y)
-            if last_point is not None:
-                distance = math.hypot(
-                    last_grid_x - previous_grid[0],
-                    last_grid_y - previous_grid[1],
-                )
-                if distance <= max_grid_segment:
-                    draw.line(
-                        [previous_point, last_point],
-                        fill=(255, 255, 255, 220),
-                        width=trail_width,
-                    )
 
     if room_labels:
         font = _load_font(ImageFont, ROOM_LABEL_FONT_SCALE * int(round(scale)))
