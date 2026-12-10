@@ -40,6 +40,7 @@ from .const import (
     SERVICE_CLEAN_ROOMS,
     SERVICE_SET_PENDING_PROFILES,
     configured_model_name,
+    model_label_for_product_key,
 )
 from .coordinator import (
     NarwalCoordinator,
@@ -80,6 +81,7 @@ FIELD_WATER = "water"
 FIELD_MOP_STRENGTH = "mop_strength"
 FIELD_PASSES = "passes"
 FIELD_ROUTE = "route"
+FIELD_FREO_MIND = "freo_mind"
 
 
 def _require_one_room_source(data: dict) -> dict:
@@ -104,6 +106,7 @@ CLEAN_ROOMS_SCHEMA = vol.All(
             vol.Optional(FIELD_MOP_STRENGTH, default="normal"): vol.In(MOP_STRENGTH_OPTIONS),
             vol.Optional(FIELD_PASSES, default=1): lambda value: _validate_pass_count(value),
             vol.Optional(FIELD_ROUTE): vol.In(ROUTE_OPTIONS),
+            vol.Optional(FIELD_FREO_MIND, default=False): cv.boolean,
         }
     ),
     cv.has_at_least_one_key(FIELD_ROOMS, FIELD_AREAS, FIELD_ALL_ROOMS),
@@ -484,6 +487,16 @@ def _async_register_services(hass: HomeAssistant) -> None:
             raise HomeAssistantError("Target exactly one Narwal vacuum")
         coordinator = coordinators[0]
 
+        freo_mind = call.data.get(FIELD_FREO_MIND, False)
+        if freo_mind:
+            model_data = coordinator.config_entry.data
+            if (
+                model_label_for_product_key(model_data.get(CONF_PRODUCT_KEY)) != "Narwal Flow 2"
+                and model_data.get(CONF_MODEL) != "Narwal Flow 2"
+            ):
+                raise HomeAssistantError("Freo Mind is currently supported only on Flow 2")
+            if call.data[FIELD_MODE] != "vacuum_then_mop":
+                raise HomeAssistantError("Freo Mind currently requires vacuum_then_mop")
         work_mode = WORK_MODE_OPTIONS[call.data[FIELD_MODE]]
         water = WATER_OPTIONS[call.data[FIELD_WATER]]
         mop_strength = MOP_STRENGTH_OPTIONS[call.data[FIELD_MOP_STRENGTH]]
@@ -506,6 +519,8 @@ def _async_register_services(hass: HomeAssistant) -> None:
         if not room_ids:
             raise HomeAssistantError("At least one room must be selected")
 
+        if freo_mind and len(room_ids) != 1:
+            raise HomeAssistantError("Freo Mind currently requires exactly one room")
         fan = _suction_for_coordinator(coordinator, call.data[FIELD_SUCTION])
         route = ROUTE_OPTIONS.get(route_label, coordinator.clean_settings.route)
         requested_settings = RoomCleanSettings(
@@ -540,6 +555,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 passes=requested_settings.passes,
                 route=requested_settings.route,
                 room_settings=room_settings,
+                **({"freo_mind": True} if freo_mind else {}),
             )
             if resp.result_code == 0:
                 result_name = "ACCEPTED"

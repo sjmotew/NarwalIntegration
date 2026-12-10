@@ -1663,6 +1663,7 @@ class NarwalClient:
         passes: int = 1,
         route: CleaningRoute | None = None,
         room_settings: Mapping[int, RoomCleanSettings] | None = None,
+        freo_mind: bool = False,
     ) -> bytes:
         """Build a clean/start_clean request for the given rooms.
 
@@ -1701,10 +1702,18 @@ class NarwalClient:
         task_type = self._task_type_for_settings(
             list(settings_by_room.values()),
         )
+        if freo_mind and (
+            len(room_ids) != 1
+            or any(s.work_mode != WorkMode.VACUUM_THEN_MOP for s in settings_by_room.values())
+        ):
+            raise ValueError("Freo Mind currently supports one room in vacuum-then-mop mode")
         param_keys: set[str] = set()
         params_by_room: dict[int, dict[str, int]] = {}
         for rid, settings in settings_by_room.items():
             params_by_room[rid] = self._clean_param_for_settings(settings)
+            # Both flags were observed in the app-started Flow 2 task; see room cleaning docs.
+            if freo_mind:
+                params_by_room[rid]["9"] = 1
             param_keys.update(params_by_room[rid])
 
         items = [
@@ -1714,7 +1723,7 @@ class NarwalClient:
         task = {
             "1": map_id,
             "2": items if len(items) > 1 else items[0],
-            "3": {},
+            "3": {"1": 1} if freo_mind else {},
             "5": int(task_type),  # CleanTask.taskType
         }
         item_typedef = {
@@ -1735,7 +1744,10 @@ class NarwalClient:
         typedef = {"1": {"type": "message", "message_typedef": {
             "1": {"type": "int"},
             "2": item_typedef,
-            "3": {"type": "message", "message_typedef": {}},
+            "3": {
+                "type": "message",
+                "message_typedef": {"1": {"type": "int"}} if freo_mind else {},
+            },
             "5": {"type": "int"},
         }}}
         return blackboxprotobuf.encode_message({"1": task}, typedef)
@@ -1751,6 +1763,7 @@ class NarwalClient:
         passes: int = 1,
         route: CleaningRoute | None = None,
         room_settings: Mapping[int, RoomCleanSettings] | None = None,
+        freo_mind: bool = False,
     ) -> CommandResponse:
         """Start cleaning the given rooms via clean/start_clean.
 
@@ -1805,6 +1818,7 @@ class NarwalClient:
                     passes=passes,
                     route=route,
                     room_settings=room_settings,
+                    freo_mind=freo_mind,
                 )
             except ValueError as err:
                 _LOGGER.warning("start_rooms: %s", err)
