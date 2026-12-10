@@ -1054,3 +1054,32 @@ async def test_all_rooms_overrides_rooms_and_unresolvable_areas() -> None:
 
     from_areas.assert_not_called()
     assert coordinator.client.start_rooms.await_args.args[0] == [4, 7]
+
+
+@pytest.mark.parametrize(
+    "product_key,mode,rooms,error",
+    [
+        ("QxMSPG6VSO", "vacuum_then_mop", [4], None),
+        ("QoEsI5qYXO", "vacuum_then_mop", [4], "only on Flow 2"),
+        ("QxMSPG6VSO", "vacuum_and_mop", [4], "requires vacuum_then_mop"),
+        ("QxMSPG6VSO", "vacuum_then_mop", [4, 7], "exactly one room"),
+    ],
+)
+async def test_clean_rooms_freo_mind_scope(product_key, mode, rooms, error):
+    coordinator = _coordinator(product_key=product_key)
+    handler, registry = _register_clean_rooms_handler(coordinator)
+    call = _clean_rooms_call()
+    call.data.update({FIELD_ROOMS: rooms, FIELD_MODE: mode, "freo_mind": True})
+    with (
+        patch("custom_components.narwal.service.async_extract_entity_ids", new_callable=AsyncMock,
+              return_value=["vacuum.downstairs_narwal"]),
+        patch("custom_components.narwal.er.async_get", return_value=registry),
+    ):
+        if error:
+            with pytest.raises(HomeAssistantError, match=error):
+                await handler(call)
+            coordinator.client.start_rooms.assert_not_awaited()
+        else:
+            await handler(call)
+            coordinator.client.start_rooms.assert_awaited_once()
+            assert coordinator.client.start_rooms.await_args.kwargs["freo_mind"] is True
