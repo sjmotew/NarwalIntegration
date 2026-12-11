@@ -59,6 +59,7 @@ from .narwal_client import (
     FanLevel,
     NarwalCommandError,
     NarwalConnectionError,
+    NarwalState,
     WorkingStatus,
 )
 from .narwal_client.const import (
@@ -338,6 +339,37 @@ async def async_setup_entry(
         "async_get_topic_response",
         supports_response=SupportsResponse.ONLY,
     )
+
+
+def _dock_evidence(state: NarwalState) -> dict[str, Any]:
+    """Raw dock telemetry for dashboards and automations.
+
+    ``on_dock`` is True when any dock field says the robot is seated, False when
+    one says it is off the dock, and None when the robot sent no dock signal.
+    The integer fields are the robot's raw values (0 = not reported):
+    ``dock_field11`` and ``dock_field47`` are the seated/unseated flags (their
+    meaning differs between firmware generations), ``dock_activity`` is field
+    3.12 (old firmware only) and ``station_activity`` is the base station's own
+    activity code. They let a card show what the station is doing (for example
+    washing or drying) while the robot sits on it during a task.
+    """
+    if state.has_explicit_off_dock_signal:
+        on_dock: bool | None = False
+    elif (
+        state.dock_sub_state == 1
+        or state.dock_field11 >= 2
+        or state.dock_field47 in (1, 3)
+    ):
+        on_dock = True
+    else:
+        on_dock = None
+    return {
+        "on_dock": on_dock,
+        "dock_field11": state.dock_field11,
+        "dock_field47": state.dock_field47,
+        "dock_activity": state.dock_activity,
+        "station_activity": state.station_activity,
+    }
 
 
 class NarwalVacuum(NarwalEntity, RestoreEntity, StateVacuumEntity):
@@ -624,6 +656,7 @@ class NarwalVacuum(NarwalEntity, RestoreEntity, StateVacuumEntity):
         attributes: dict[str, Any] = {
             "task_status": _task_status(state),
             "status_summary": _status_summary(state),
+            **_dock_evidence(state),
         }
         active_cleaning_metrics = _has_active_cleaning_metrics(state)
         if active_cleaning_metrics and state.task_progress_percent is not None:

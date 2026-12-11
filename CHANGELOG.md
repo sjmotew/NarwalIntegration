@@ -11,6 +11,8 @@ change that can alter the behaviour of an existing automation or dashboard.
 
 ## [v1.0.13] — unreleased
 
+- **Added:** the vacuum entity exposes the raw dock telemetry as attributes: `on_dock` (true / false / null when the robot sent no dock signal), `dock_field11`, `dock_field47`, `dock_activity` and `station_activity`. A dashboard can then tell the robot sitting on the station mid-task (mop wash, dust emptying) from cleaning, and show what the station is doing, without a template that guesses from `task_status`.
+
 - **Fixed:** switching floors in the Narwal app no longer raises the *segments changed* repair, whose confirmation replaced the area mapping with the other floor's rooms. The integration remembers which map the mapping belongs to; when the rooms differ under another map id it reads the robot's saved-map list and raises the repair only if the mapped map is gone, as after a remap. Rooms edited on the mapped map still raise it.
 
 - **Fixed:** the maintenance / replacement problem sensors no longer flap between a real alert and "no problem". Some firmware alternates genuine `get_consumable_info` answers with an envelope that carries no alert lists; each envelope cleared the alert until the next good poll. An envelope now leaves the previous lists in place. A maintenance list of two parts that the decoder read as a nested message (`{"1": 10}` for side distance sensor + anti-winding brush) is now decoded instead of dropped, so `maintenance_required` can turn on where it never could. Whether these lists match the app's own reminders on every model is still open ([#199](https://github.com/sjmotew/NarwalIntegration/issues/199), @csaccani).
