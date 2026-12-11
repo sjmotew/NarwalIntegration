@@ -180,6 +180,9 @@
       },
       "show_furniture_labels": {
         "name": "Afficher les noms des meubles"
+      },
+      "show_last_trail": {
+        "name": "Afficher le dernier tracé de nettoyage"
       }
     }
   }

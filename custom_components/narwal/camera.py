@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import logging
 import math
 import time
@@ -17,7 +18,9 @@ from . import NarwalConfigEntry
 from .const import (
     CONF_SHOW_FURNITURE,
     CONF_SHOW_FURNITURE_LABELS,
+    CONF_SHOW_LAST_TRAIL,
     CONF_SHOW_ROOM_LABELS,
+    LAST_TRAIL_GRACE_SECONDS,
     MAP_OPTION_DEFAULTS,
 )
 from .coordinator import NarwalCoordinator
@@ -181,6 +184,9 @@ class NarwalMapCamera(NarwalEntity, Camera):
         self._room_label_points: list[tuple[str, float, float]] = []
         self._cached_rooms: dict[int, dict[str, Any]] = {}
         self._map_attributes: dict[str, Any] = {}
+        # Monotonic time until which the trail stays visible after a task when
+        # "Show last cleaning trail" is off.
+        self._trail_visible_until: float = 0.0
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -425,11 +431,38 @@ class NarwalMapCamera(NarwalEntity, Camera):
             static_map.dock_y,
         )
 
+    def _trail_hidden(self, state) -> bool:
+        """Return True when the retained trail should not be drawn now.
+
+        With "Show last cleaning trail" on (the default) the trail always shows.
+        Off, it shows only while a task runs (cleaning, paused or returning) and
+        for ``LAST_TRAIL_GRACE_SECONDS`` after, then the map shows no route.
+        """
+        if self._map_option(CONF_SHOW_LAST_TRAIL):
+            return False
+        now = time.monotonic()
+        if (
+            state.is_cleaning
+            or state.is_returning
+            or state.is_paused
+            or state.has_paused_clean_task_context
+        ):
+            self._trail_visible_until = now + LAST_TRAIL_GRACE_SECONDS
+        return now >= self._trail_visible_until
+
     @callback
     def _handle_coordinator_update(self) -> None:
         """Re-render the map when new data arrives from the coordinator."""
         state = self.coordinator.client.state
         display = state.map_display_data
+        if display is not None and display.has_trajectory and self._trail_hidden(state):
+            display = dataclasses.replace(
+                display,
+                trajectory_x_values=b"",
+                trajectory_y_values=b"",
+                trajectory_signature=(),
+                trajectory_breaks=(),
+            )
 
         static_map = state.map_data
         if not map_is_drawable(static_map):
