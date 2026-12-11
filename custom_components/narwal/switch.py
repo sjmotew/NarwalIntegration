@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from typing import Any
 
 from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
 from homeassistant.const import EntityCategory
@@ -26,7 +27,7 @@ from .dock_tasks import (
     can_stop_dock_task,
     is_robot_work_context,
 )
-from .entity import NarwalDockEntity, NarwalEntity
+from .entity import NarwalDockEntity, NarwalEntity, NarwalRobotSettingEntity
 from .narwal_client import (
     CommandResponse,
     CommandResult,
@@ -34,6 +35,7 @@ from .narwal_client import (
     NarwalCommandError,
     NarwalConnectionError,
 )
+from .robot_settings import SWITCH_SETTINGS
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -138,6 +140,10 @@ async def async_setup_entry(
     async_add_entities(
         NarwalMapOptionSwitch(coordinator, description)
         for description in MAP_SWITCHES
+    )
+    async_add_entities(
+        NarwalRobotSettingSwitch(coordinator, setting)
+        for setting in SWITCH_SETTINGS
     )
     async_add_room_selection_entities()
     entry.async_on_unload(coordinator.async_add_listener(async_add_room_selection_entities))
@@ -443,3 +449,21 @@ class NarwalMapOptionSwitch(NarwalEntity, SwitchEntity):
         self.async_write_ha_state()
         if self.coordinator.data is not None:
             self.coordinator.async_update_listeners()
+
+
+class NarwalRobotSettingSwitch(NarwalRobotSettingEntity, SwitchEntity):
+    """An on/off app setting (child lock, auto-empty, ...)."""
+
+    @property
+    def is_on(self) -> bool | None:
+        """Return True if the setting is on."""
+        value = self.setting_value
+        return None if value is None else value == "on"
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        """Turn the setting on."""
+        await self.coordinator.async_set_robot_setting(self.setting, "on")
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        """Turn the setting off."""
+        await self.coordinator.async_set_robot_setting(self.setting, "off")
