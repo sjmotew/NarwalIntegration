@@ -143,6 +143,32 @@ def _docked_state() -> NarwalState:
 class TestVacuumActivity:
     """Tests for mapping Narwal task context to HA vacuum activity."""
 
+    def test_dock_evidence_attributes_seated_mid_task(self) -> None:
+        """The robot on the dock mid-task (mop wash) reports raw dock evidence."""
+        state = _active_clean_state()
+        state.dock_field11 = 2
+        state.dock_field47 = 3
+        state.dock_activity = 6
+        state.station_activity = 2
+        attrs = _make_vacuum(state=state).extra_state_attributes
+
+        assert attrs["on_dock"] is True
+        assert attrs["dock_field11"] == 2
+        assert attrs["dock_field47"] == 3
+        assert attrs["dock_activity"] == 6
+        assert attrs["station_activity"] == 2
+
+    def test_dock_evidence_attributes_off_dock_and_unknown(self) -> None:
+        state = _active_clean_state()
+        state.dock_field47 = 2
+        assert _make_vacuum(state=state).extra_state_attributes["on_dock"] is False
+
+        silent = NarwalState(working_status=WorkingStatus.CHARGED)
+        attrs = _make_vacuum(state=silent).extra_state_attributes
+        assert attrs["on_dock"] is None
+        assert attrs["dock_field11"] == 0
+        assert attrs["dock_activity"] == 0
+
     def test_active_clean_details_remain_visible(self) -> None:
         state = _active_clean_state()
         state.task_progress_percent = 72
