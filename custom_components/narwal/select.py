@@ -34,7 +34,7 @@ from .coordinator import (
     clean_setting_applies_to_mode,
     is_live_clean_setting_available,
 )
-from .entity import NarwalEntity
+from .entity import NarwalEntity, NarwalRobotSettingEntity
 from .narwal_client import (
     CleaningRoute,
     CommandResult,
@@ -44,6 +44,7 @@ from .narwal_client import (
     WorkMode,
 )
 from .narwal_client.const import fan_level_for_live_command
+from .robot_settings import SELECT_SETTINGS, options_for
 
 
 def _raise_if_command_failed(response, action: str) -> None:
@@ -340,6 +341,10 @@ async def async_setup_entry(
 
     async_add_entities(
         [
+            *(
+                NarwalRobotSettingSelect(coordinator, setting)
+                for setting in SELECT_SETTINGS
+            ),
             *(
                 NarwalSelect(coordinator, description)
                 for description in SELECT_DESCRIPTIONS
@@ -1184,3 +1189,22 @@ class LegacyNarwalSettingSelect(NarwalEntity, RestoreEntity, SelectEntity):
     def _suction_labels(self) -> dict[FanLevel, str]:
         """Return the model-specific legacy suction labels."""
         return _legacy_suction_labels_for(self.coordinator.config_entry.data)
+
+
+class NarwalRobotSettingSelect(NarwalRobotSettingEntity, SelectEntity):
+    """A multiple-choice app setting (mop drying, dock button, Freo Mind, ...)."""
+
+    def __init__(self, coordinator: NarwalCoordinator, setting: str) -> None:
+        """Initialize the setting select."""
+        super().__init__(coordinator, setting)
+        self._attr_options = options_for(setting)
+
+    @property
+    def current_option(self) -> str | None:
+        """Return the current option, or None for a value not in the list."""
+        value = self.setting_value
+        return value if value in self._attr_options else None
+
+    async def async_select_option(self, option: str) -> None:
+        """Write the option to the robot."""
+        await self.coordinator.async_set_robot_setting(self.setting, option)

@@ -24,6 +24,7 @@ from custom_components.narwal.coordinator import (  # noqa: E402
     can_edit_pending_clean_settings,
 )
 from custom_components.narwal.number import NarwalPassesNumber  # noqa: E402
+from custom_components.narwal.robot_settings import SELECT_SETTINGS  # noqa: E402
 from custom_components.narwal.select import (  # noqa: E402
     LEGACY_SELECT_DESCRIPTIONS,
     ROOM_SELECT_DESCRIPTIONS,
@@ -1022,7 +1023,7 @@ class TestRoomNarwalSettingSelect:
 
         assert len(added_entities) == len(SELECT_DESCRIPTIONS) + len(
             LEGACY_SELECT_DESCRIPTIONS
-        ) + len(ROOM_SELECT_DESCRIPTIONS)
+        ) + len(ROOM_SELECT_DESCRIPTIONS) + len(SELECT_SETTINGS)
         assert room_mode._attr_translation_placeholders == {"room_name": "Pantry"}
         assert room_mode.extra_state_attributes["room_name"] == "Pantry"
 

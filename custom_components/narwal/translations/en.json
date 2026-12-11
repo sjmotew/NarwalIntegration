@@ -183,11 +183,112 @@
       },
       "room_passes": {
         "name": "{room_name} passes"
+      },
+      "mop_drying": {
+        "name": "Mop drying",
+        "state": {
+          "quiet": "Quiet",
+          "strong": "Strong",
+          "smart": "Smart"
+        }
+      },
+      "rewash_area": {
+        "name": "Rewash mop every",
+        "state": {
+          "large": "30 m²",
+          "medium": "20 m²",
+          "small": "15 m²"
+        }
+      },
+      "rewash_strategy": {
+        "name": "Rewash strategy",
+        "state": {
+          "by_area": "By area",
+          "smart_zone": "Smart zone"
+        }
+      },
+      "new_carpet_mode": {
+        "name": "New carpet",
+        "state": {
+          "cross": "Cross",
+          "clean": "Clean",
+          "vacuum_and_mop": "Vacuum and mop",
+          "avoid": "Avoid"
+        }
+      },
+      "dock_button_mode": {
+        "name": "Dock button",
+        "state": {
+          "vacuum": "Vacuum",
+          "mop": "Mop",
+          "vacuum_and_mop": "Vacuum and mop",
+          "vacuum_then_mop": "Vacuum then mop"
+        }
+      },
+      "auto_empty_frequency": {
+        "name": "Auto-empty frequency",
+        "state": {
+          "smart": "Smart",
+          "frequent": "Frequent"
+        }
+      },
+      "auto_empty_level": {
+        "name": "Auto-empty level",
+        "state": {
+          "quiet": "Quiet",
+          "strong": "Strong"
+        }
+      },
+      "obstacle_avoidance": {
+        "name": "Obstacle avoidance",
+        "state": {
+          "smart": "Smart",
+          "safety": "Safety"
+        }
+      },
+      "freo_remop_limit": {
+        "name": "Freo Mind re-mop limit",
+        "state": {
+          "smart": "Smart",
+          "1": "1",
+          "2": "2",
+          "3": "3"
+        }
+      },
+      "freo_coverage": {
+        "name": "Freo Mind coverage",
+        "state": {
+          "smart": "Smart",
+          "standard": "Standard",
+          "intensive": "Intensive"
+        }
+      },
+      "freo_suction": {
+        "name": "Freo Mind suction",
+        "state": {
+          "smart": "Smart",
+          "quiet": "Quiet",
+          "standard": "Standard",
+          "strong": "Strong",
+          "super_powerful": "Super powerful"
+        }
+      },
+      "freo_mop_humidity": {
+        "name": "Freo Mind mop humidity",
+        "state": {
+          "smart": "Smart",
+          "low": "Low",
+          "standard": "Standard",
+          "high": "High"
+        }
       }
     },
     "number": {
       "passes": {
         "name": "Cleaning passes"
+      },
+      "voice_volume": {
+        "name": "Voice volume"
       }
     },
     "light": {
@@ -222,6 +323,45 @@
       },
       "room_selected": {
         "name": "{room_name} selected"
+      },
+      "do_not_disturb": {
+        "name": "Do Not Disturb"
+      },
+      "child_lock": {
+        "name": "Child lock"
+      },
+      "no_stairs": {
+        "name": "No stairs"
+      },
+      "pet_friendly_mode": {
+        "name": "Pet-friendly mode"
+      },
+      "auto_empty": {
+        "name": "Auto-empty"
+      },
+      "dust_bin_disinfection": {
+        "name": "Dust bin disinfection"
+      },
+      "hot_water_mop_wash": {
+        "name": "Hot water mop wash"
+      },
+      "intensive_large_soiled_areas": {
+        "name": "Intensive cleaning of large soiled areas"
+      },
+      "voice_assistant": {
+        "name": "Voice assistant"
+      },
+      "auto_power_off": {
+        "name": "Auto power-off"
+      },
+      "intensive_corner_cleaning": {
+        "name": "Intensive corner cleaning"
+      },
+      "prioritize_carpet": {
+        "name": "Prioritize carpet"
+      },
+      "carpet_focus": {
+        "name": "CarpetFocus"
       }
     },
     "camera": {

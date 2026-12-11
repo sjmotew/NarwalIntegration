@@ -12,9 +12,11 @@ from bisect import bisect_left
 from collections.abc import Mapping
 from dataclasses import dataclass, fields, replace
 from datetime import timedelta
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from websockets.exceptions import ConnectionClosed
@@ -56,6 +58,14 @@ from .narwal_client import (
     WorkMode,
 )
 from .narwal_client.const import ACTIVE_CLEANING_STATUSES, WorkingStatus
+from .robot_settings import (
+    SETTING_READ_BACK_DELAY,
+    TOPIC_CMD_GET_CONFIG,
+    TOPIC_CMD_SET_CONFIG,
+    build_set_payload,
+    decode_robot_settings,
+    encode_message,
+)
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -582,6 +592,9 @@ class NarwalCoordinator(DataUpdateCoordinator[NarwalState]):
         self._max_failures = 5  # 5 * 60s = 5 minutes before entities go unavailable
         self._dock_status_refresh_failed = True
         self._consumable_poll_countdown = 0
+        # App settings from config/get field 2 (see robot_settings.py).
+        self.robot_config: dict = {}
+        self.robot_settings: dict = {}
         self._map_display_cache_store = Store(
             hass,
             MAP_DISPLAY_CACHE_VERSION,
@@ -2817,6 +2830,7 @@ class NarwalCoordinator(DataUpdateCoordinator[NarwalState]):
             await self.client.get_consumable_info()
         except Exception:
             _LOGGER.debug("Could not fetch initial consumable info")
+        await self.async_read_robot_settings()
 
         # Subscribe to broadcast topics (display_map, working_status, etc.)
         # Must be sent before listener starts so display_map flows during cleaning.
@@ -3460,6 +3474,7 @@ class NarwalCoordinator(DataUpdateCoordinator[NarwalState]):
                 await self.client.get_consumable_info()
             except Exception:
                 _LOGGER.debug("Consumable info poll failed")
+            await self.async_read_robot_settings()
         else:
             self._consumable_poll_countdown -= 1
 
@@ -3480,6 +3495,56 @@ class NarwalCoordinator(DataUpdateCoordinator[NarwalState]):
             # commands.
             self._async_poll_active_map()
         return self.client.state
+
+    async def async_read_robot_settings(self) -> bool:
+        """Read the app settings with config/get; False when it was not answered."""
+        try:
+            resp = await self.client.send_command(TOPIC_CMD_GET_CONFIG)
+        except Exception as err:  # noqa: BLE001 - settings are optional
+            _LOGGER.debug("config/get failed: %s", err)
+            return False
+        config = (resp.data or {}).get("2")
+        if not isinstance(config, dict):
+            _LOGGER.debug("config/get answered without settings: %s", resp.result_code)
+            return False
+        self.robot_config = config
+        self.robot_settings = decode_robot_settings(config)
+        _LOGGER.debug("Robot settings: %s", self.robot_settings)
+        return True
+
+    async def async_set_robot_setting(self, name: str, value: Any) -> None:
+        """Write one app setting with config/set and confirm it by reading back.
+
+        The robot's config/set result code is not trusted: it can accept a
+        write it ignores. The read-back decides.
+        """
+        try:
+            message = build_set_payload(name, value, self.robot_config)
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+        payload = encode_message(message)
+        if not self.client.robot_awake:
+            await self.client.wake(timeout=10.0)
+        async with self.dock_action_lock:
+            try:
+                resp = await self.client.send_command(TOPIC_CMD_SET_CONFIG, payload)
+            except (NarwalCommandError, NarwalConnectionError) as err:
+                raise HomeAssistantError(f"Narwal config/set {name}: {err}") from err
+            _LOGGER.debug(
+                "config/set %s=%s (%s) -> result %s",
+                name,
+                value,
+                payload.hex(),
+                resp.result_code,
+            )
+            await asyncio.sleep(SETTING_READ_BACK_DELAY)
+            read = await self.async_read_robot_settings()
+        self.async_update_listeners()
+        now = self.robot_settings.get(name)
+        if not read or now != value:
+            raise HomeAssistantError(
+                f"The robot did not apply {name} = {value} (it reports {now})"
+            )
 
     async def async_shutdown(self) -> None:
         """Disconnect from the vacuum."""

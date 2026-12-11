@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import voluptuous as vol
 from homeassistant.components.number import NumberEntity, NumberMode, RestoreNumber
-from homeassistant.const import EntityCategory
+from homeassistant.const import PERCENTAGE, EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -17,7 +17,7 @@ from homeassistant.util import slugify
 from . import NarwalConfigEntry, _validate_pass_count
 from .const import PASSES_MAX, PASSES_MIN
 from .coordinator import NarwalCoordinator, can_edit_pending_clean_settings
-from .entity import NarwalEntity
+from .entity import NarwalEntity, NarwalRobotSettingEntity
 
 
 async def async_setup_entry(
@@ -54,7 +54,9 @@ async def async_setup_entry(
         if entities:
             async_add_entities(entities)
 
-    async_add_entities([NarwalPassesNumber(coordinator)])
+    async_add_entities(
+        [NarwalPassesNumber(coordinator), NarwalVoiceVolumeNumber(coordinator)]
+    )
     async_add_room_order_entities()
     entry.async_on_unload(coordinator.async_add_listener(async_add_room_order_entities))
 
@@ -206,3 +208,27 @@ class NarwalRoomOrderNumber(NarwalEntity, NumberEntity):
         except ValueError as err:
             raise HomeAssistantError(str(err)) from err
         self.async_write_ha_state()
+
+
+class NarwalVoiceVolumeNumber(NarwalRobotSettingEntity, NumberEntity):
+    """The robot's voice volume (config/get field 1)."""
+
+    _attr_native_min_value = 0
+    _attr_native_max_value = 100
+    _attr_native_step = 1
+    _attr_mode = NumberMode.SLIDER
+    _attr_native_unit_of_measurement = PERCENTAGE
+
+    def __init__(self, coordinator: NarwalCoordinator) -> None:
+        """Initialize the voice volume number."""
+        super().__init__(coordinator, "voice_volume")
+
+    @property
+    def native_value(self) -> float | None:
+        """Return the volume."""
+        value = self.setting_value
+        return float(value) if isinstance(value, int) else None
+
+    async def async_set_native_value(self, value: float) -> None:
+        """Write the volume to the robot."""
+        await self.coordinator.async_set_robot_setting("voice_volume", int(value))

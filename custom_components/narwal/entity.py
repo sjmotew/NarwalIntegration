@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from typing import Any
+
+from homeassistant.const import EntityCategory
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -58,3 +61,31 @@ class NarwalDockEntity(NarwalEntity):
         """Initialize the dock entity."""
         super().__init__(coordinator)
         self._attr_device_info = narwal_dock_device_info(coordinator)
+
+
+class NarwalRobotSettingEntity(NarwalEntity):
+    """An app setting read with config/get and written with config/set.
+
+    Mapped on a Narwal Flow (AX12) only, so disabled by default.
+    """
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_entity_registry_enabled_default = False
+
+    def __init__(self, coordinator: NarwalCoordinator, setting: str) -> None:
+        """Initialize the setting entity."""
+        super().__init__(coordinator)
+        self.setting = setting
+        self._attr_translation_key = setting
+        device_id = coordinator.config_entry.data["device_id"]
+        self._attr_unique_id = f"{device_id}_setting_{setting}"
+
+    @property
+    def available(self) -> bool:
+        """Available once the robot has answered config/get with this setting."""
+        return super().available and self.setting in self.coordinator.robot_settings
+
+    @property
+    def setting_value(self) -> Any:
+        """The decoded value, e.g. ``on`` or ``smart``."""
+        return self.coordinator.robot_settings.get(self.setting)
