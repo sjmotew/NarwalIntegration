@@ -106,12 +106,18 @@ PLATFORMS: list[Platform] = [
 CONF_SHOW_ROOM_LABELS = "show_room_labels"
 CONF_SHOW_FURNITURE = "show_furniture"
 CONF_SHOW_FURNITURE_LABELS = "show_furniture_labels"
+CONF_SHOW_LAST_TRAIL = "show_last_trail"
 
 MAP_OPTION_DEFAULTS: dict[str, bool] = {
     CONF_SHOW_ROOM_LABELS: True,
     CONF_SHOW_FURNITURE: False,
     CONF_SHOW_FURNITURE_LABELS: False,
+    CONF_SHOW_LAST_TRAIL: True,
 }
+
+# With "Show last cleaning trail" off, the trail stays on the map this long after
+# the task ends, so a snapshot taken when the robot docks still shows the run.
+LAST_TRAIL_GRACE_SECONDS = 180
 
 # Map view options read from the config entry's options by camera.py and applied by
 # map_renderer.render_* . There is no options flow to set them yet, so they stay at

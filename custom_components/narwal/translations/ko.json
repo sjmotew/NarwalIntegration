@@ -220,6 +220,9 @@
       "show_furniture_labels": {
         "name": "가구 이름 표시"
       },
+      "show_last_trail": {
+        "name": "마지막 청소 경로 표시"
+      },
       "room_selected": {
         "name": "{room_name} 선택"
       }

@@ -220,6 +220,9 @@
       "show_furniture_labels": {
         "name": "Show furniture labels"
       },
+      "show_last_trail": {
+        "name": "Show last cleaning trail"
+      },
       "room_selected": {
         "name": "{room_name} selected"
       }

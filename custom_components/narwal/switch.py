@@ -16,6 +16,7 @@ from . import NarwalConfigEntry
 from .const import (
     CONF_SHOW_FURNITURE,
     CONF_SHOW_FURNITURE_LABELS,
+    CONF_SHOW_LAST_TRAIL,
     CONF_SHOW_ROOM_LABELS,
     MAP_OPTION_DEFAULTS,
 )
@@ -77,6 +78,10 @@ MAP_SWITCHES: tuple[NarwalMapSwitchEntityDescription, ...] = (
         key=CONF_SHOW_FURNITURE_LABELS,
         translation_key=CONF_SHOW_FURNITURE_LABELS,
         default=MAP_OPTION_DEFAULTS[CONF_SHOW_FURNITURE_LABELS],
+    ),    NarwalMapSwitchEntityDescription(
+        key=CONF_SHOW_LAST_TRAIL,
+        translation_key=CONF_SHOW_LAST_TRAIL,
+        default=MAP_OPTION_DEFAULTS[CONF_SHOW_LAST_TRAIL],
     ),
 )
 

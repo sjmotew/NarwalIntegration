@@ -20,7 +20,11 @@ from custom_components.narwal.camera import (  # noqa: E402
     NarwalMapCamera,
     _build_rooms_attribute,
 )
-from custom_components.narwal.const import CONF_SHOW_ROOM_LABELS  # noqa: E402
+from custom_components.narwal.const import (  # noqa: E402
+    CONF_SHOW_LAST_TRAIL,
+    CONF_SHOW_ROOM_LABELS,
+    LAST_TRAIL_GRACE_SECONDS,
+)
 from narwal_client.const import WorkingStatus  # noqa: E402
 from narwal_client.models import MapData, MapDisplayData, NarwalState, RoomInfo  # noqa: E402
 
@@ -71,6 +75,7 @@ def _camera(state: NarwalState) -> NarwalMapCamera:
     camera._room_label_points = []
     camera._cached_rooms = {}
     camera._map_attributes = {}
+    camera._trail_visible_until = 0.0
     return camera
 
 
@@ -122,6 +127,63 @@ def test_handle_update_passes_native_trail_to_renderer_outside_cleaning() -> Non
     assert render_display is state.map_display_data
     assert render_key[-1] == state.map_display_data.trajectory_signature
     camera.hass.async_create_task.assert_not_called()
+
+
+def _trail_state(status: WorkingStatus) -> NarwalState:
+    state = NarwalState(working_status=status)
+    state.map_data = MapData(
+        width=100, height=100, resolution=50, origin_x=2, origin_y=4, compressed_map=b"\x01",
+    )
+    state.map_display_data = MapDisplayData.from_broadcast(
+        {
+            "1": {"1": {"1": 4.0, "2": 6.0}},
+            "2": {"1": _float_stream(3.0, 4.0), "2": _float_stream(5.0, 6.0)},
+        }
+    )
+    return state
+
+
+def _rendered_display(camera: NarwalMapCamera) -> MapDisplayData:
+    camera._schedule_render = MagicMock()
+    camera._handle_coordinator_update()
+    return camera._schedule_render.call_args.args[0]
+
+
+def test_last_trail_switch_off_hides_trail_when_docked() -> None:
+    """With "Show last cleaning trail" off, a docked robot's map has no route."""
+    state = _trail_state(WorkingStatus.CHARGED)
+    camera = _camera(state)
+    camera.coordinator.config_entry.options = {CONF_SHOW_LAST_TRAIL: False}
+
+    display = _rendered_display(camera)
+
+    assert not display.has_trajectory
+    assert display.robot_x == 4.0
+    assert state.map_display_data.has_trajectory  # the retained route is kept
+
+
+def test_last_trail_switch_off_keeps_trail_during_task_and_grace() -> None:
+    """Off, the trail still shows while cleaning and for the grace period after."""
+    state = _trail_state(WorkingStatus.CLEANING)
+    camera = _camera(state)
+    camera.coordinator.config_entry.options = {CONF_SHOW_LAST_TRAIL: False}
+
+    with patch("custom_components.narwal.camera.time.monotonic", return_value=1000.0):
+        assert _rendered_display(camera).has_trajectory
+
+    state.working_status = WorkingStatus.CHARGED
+    with patch("custom_components.narwal.camera.time.monotonic", return_value=1100.0):
+        assert _rendered_display(camera).has_trajectory
+    with patch(
+        "custom_components.narwal.camera.time.monotonic",
+        return_value=1000.0 + LAST_TRAIL_GRACE_SECONDS + 1,
+    ):
+        assert not _rendered_display(camera).has_trajectory
+
+
+def test_last_trail_switch_default_on_keeps_trail() -> None:
+    camera = _camera(_trail_state(WorkingStatus.CHARGED))
+    assert _rendered_display(camera).has_trajectory
 
 
 def test_handle_update_without_native_trajectory_renders_no_trail() -> None:

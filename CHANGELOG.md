@@ -11,6 +11,8 @@ change that can alter the behaviour of an existing automation or dashboard.
 
 ## [v1.0.13] — unreleased
 
+- **Added:** a *Show last cleaning trail* map switch (on by default, so nothing changes unless you turn it off). Off, the map draws the route only while a task runs and for 3 minutes after it ends (long enough for a snapshot taken when the robot docks), then shows the map without the previous run's trail. The retained route itself is kept, so turning the switch back on shows it again.
+
 - **Fixed:** switching floors in the Narwal app no longer raises the *segments changed* repair, whose confirmation replaced the area mapping with the other floor's rooms. The integration remembers which map the mapping belongs to; when the rooms differ under another map id it reads the robot's saved-map list and raises the repair only if the mapped map is gone, as after a remap. Rooms edited on the mapped map still raise it.
 
 - **Fixed:** the maintenance / replacement problem sensors no longer flap between a real alert and "no problem". Some firmware alternates genuine `get_consumable_info` answers with an envelope that carries no alert lists; each envelope cleared the alert until the next good poll. An envelope now leaves the previous lists in place. A maintenance list of two parts that the decoder read as a nested message (`{"1": 10}` for side distance sensor + anti-winding brush) is now decoded instead of dropped, so `maintenance_required` can turn on where it never could. Whether these lists match the app's own reminders on every model is still open ([#199](https://github.com/sjmotew/NarwalIntegration/issues/199), @csaccani).
