@@ -283,9 +283,15 @@ def dock_fields_report_off_dock(
     in the same status. Letting field 11 win left a docked robot reading
     ``idle`` and refusing every clean (#185). Field 11 = 1 therefore counts
     only when field 3.3 and field 47 do not both report the dock.
+
+    Field 47 = 2 is the same kind of outlier: a Freo Z10 Ultra seated with
+    field 3.3 = 6 and field 11 = 2 still sends it (#185), so it counts only
+    when field 3.3 and field 11 do not both report the dock.
     """
-    if presence == 2 or sub_state == 2 or field47 == 2:
+    if presence == 2 or sub_state == 2:
         return True
+    if field47 == 2:
+        return not (presence in (1, 6) and field11 is not None and field11 >= 2)
     return field11 == 1 and not (presence in (1, 6) and field47 in (1, 3))
 
 
@@ -1147,8 +1153,10 @@ class NarwalState:
     @property
     def has_explicit_off_dock_signal(self) -> bool:
         """True when dock telemetry explicitly says the robot is not seated."""
-        if self.dock_presence == 2 or self.dock_sub_state == 2 or self.dock_field47 == 2:
+        if self.dock_presence == 2 or self.dock_sub_state == 2:
             return True
+        if self.dock_field47 == 2:
+            return not (self.dock_presence in (1, 6) and self.dock_field11 >= 2)
         return self.dock_field11 == 1 and not self.dock_field11_outvoted
 
     def update_dock_evidence_from_base_status(

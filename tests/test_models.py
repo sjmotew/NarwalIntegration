@@ -1246,6 +1246,26 @@ class TestNarwalState:
         assert state.has_current_dock_presence_signal
         assert state.is_docked
 
+    def test_field47_off_dock_outvoted_by_presence_and_field11(self) -> None:
+        """#185: Z10 Ultra sends 47=2 while seated with 3.3=6 and 11=2."""
+        state = NarwalState()
+        state.update_from_base_status({"3": {"1": 1, "3": 6}, "11": 2, "47": 2})
+        assert state.dock_field47 == 2
+        assert not state.has_explicit_off_dock_signal
+        assert state.is_docked
+
+    def test_field47_off_dock_still_wins_without_both_dock_fields(self) -> None:
+        """47=2 keeps meaning off dock unless 3.3 and 11 both report the dock."""
+        for decoded in (
+            {"3": {"1": 1, "3": 6}, "47": 2},
+            {"3": {"1": 1}, "11": 2, "47": 2},
+            {"3": {"1": 1, "3": 6}, "11": 1, "47": 2},
+        ):
+            state = NarwalState()
+            state.update_from_base_status(decoded)
+            assert state.has_explicit_off_dock_signal, decoded
+            assert not state.is_docked, decoded
+
     def test_sparse_departure_not_outvoted_by_stale_dock_fields(self) -> None:
         """A later field 11 = 1 alone is a departure; stored 3.3/47 must not outvote it."""
         state = NarwalState()
