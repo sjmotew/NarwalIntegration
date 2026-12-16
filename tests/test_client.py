@@ -804,6 +804,34 @@ class TestNarwalClientInit:
 
         wake_burst.assert_not_awaited()
 
+    def test_stale_broadcasts_read_as_asleep_before_keepalive_tick(self) -> None:
+        """#185: a command between keepalive ticks must not trust a stale flag."""
+        client = NarwalClient("10.0.0.1")
+        client._robot_awake = True
+        client._last_broadcast_time = time.monotonic()
+        assert client.robot_awake
+
+        client._last_broadcast_time = time.monotonic() - 60
+        assert not client.robot_awake
+
+    @pytest.mark.asyncio
+    async def test_wake_sends_burst_when_flag_is_stale(self) -> None:
+        """#185: wake() must not return early on a flag the keepalive has not cleared."""
+        client = NarwalClient("10.0.0.1")
+        client._ws = AsyncMock()
+        client._connected.set()
+        client._robot_awake = True
+        client._last_broadcast_time = time.monotonic() - 60
+
+        async def burst() -> None:
+            client._robot_awake = True
+            client._last_broadcast_time = time.monotonic()
+
+        with patch.object(client, "_send_wake_burst", side_effect=burst) as wake_burst:
+            assert await client.wake(timeout=10.0)
+
+        wake_burst.assert_awaited_once()
+
     @pytest.mark.asyncio
     async def test_discover_device_id_preserves_field5_product_key(self) -> None:
         """Auto-discovery must keep the product key that answered the wake probe."""

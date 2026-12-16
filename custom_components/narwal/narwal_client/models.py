@@ -270,6 +270,25 @@ def _optional_int(value: Any) -> int | None:
         return None
 
 
+def dock_fields_report_off_dock(
+    presence: int | None,
+    sub_state: int | None,
+    field11: int | None,
+    field47: int | None,
+) -> bool:
+    """Return True when base-status dock fields say the robot is off the dock.
+
+    Field 11 = 1 means off dock on most firmware, but a Freo Z10 Ultra (CX4,
+    v01.07.01.02) sends it while seated, with field 3.3 = 1 and field 47 = 1
+    in the same status. Letting field 11 win left a docked robot reading
+    ``idle`` and refusing every clean (#185). Field 11 = 1 therefore counts
+    only when field 3.3 and field 47 do not both report the dock.
+    """
+    if presence == 2 or sub_state == 2 or field47 == 2:
+        return True
+    return field11 == 1 and not (presence in (1, 6) and field47 in (1, 3))
+
+
 def _task_metrics_progressed(
     previous: dict[str, Any], current: dict[str, Any]
 ) -> bool:
@@ -1124,20 +1143,12 @@ class NarwalState:
     @property
     def has_explicit_off_dock_signal(self) -> bool:
         """True when dock telemetry explicitly says the robot is not seated."""
-        if (
-            self.dock_presence == 2
-            or self.dock_sub_state == 2
-            or self.dock_field11 == 1
-            or self.dock_field47 == 2
-        ):
-            return True
-        if (
-            self.dock_sub_state == 1
-            or self.dock_field11 >= 2
-            or self.dock_field47 in (1, 3)
-        ):
-            return False
-        return False
+        return dock_fields_report_off_dock(
+            self.dock_presence,
+            self.dock_sub_state,
+            self.dock_field11,
+            self.dock_field47,
+        )
 
     def update_dock_evidence_from_base_status(
         self, decoded: dict[str, Any], *, include_activity: bool = True
@@ -1154,11 +1165,8 @@ class NarwalState:
         current_activity = _optional_int(field3.get("12"))
         current_field11 = _optional_int(decoded.get("11"))
         current_field47 = _optional_int(decoded.get("47"))
-        reports_off_dock = (
-            current_presence == 2
-            or current_sub_state == 2
-            or current_field11 == 1
-            or current_field47 == 2
+        reports_off_dock = dock_fields_report_off_dock(
+            current_presence, current_sub_state, current_field11, current_field47
         )
         reports_docked = not reports_off_dock and (
             current_presence in (1, 6)
@@ -1980,9 +1988,8 @@ class NarwalState:
                 or current_sub_state == 1
                 or (current_dock_activity is not None and current_dock_activity > 0)
             )
-            current_reports_off_dock = current_reports_off_dock or (
-                current_presence == 2
-                or current_sub_state == 2
+            current_reports_off_dock = dock_fields_report_off_dock(
+                current_presence, current_sub_state, current_field11, current_field47
             )
             current_reports_docked = (
                 current_reports_docked and not current_reports_off_dock
