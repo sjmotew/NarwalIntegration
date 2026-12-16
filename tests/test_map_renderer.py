@@ -176,6 +176,34 @@ class TestRenderOverlay:
         assert isinstance(result, bytes)
         assert result[:8] == b"\x89PNG\r\n\x1a\n"
 
+    def test_draws_long_continuous_trail_segments(self) -> None:
+        """Sparse native samples can describe a full cleaning pass."""
+        from PIL import Image
+
+        base = self._make_base_image(width=120, height=120)
+        trail = [(12.0, 99.0), (88.0, 99.0), (88.0, 21.0)]
+
+        png = render_overlay(base, height=120, trail=trail)
+
+        with Image.open(io.BytesIO(png)) as image:
+            assert image.getpixel((50, 20)) != base.getpixel((50, 20))
+            assert image.getpixel((88, 60)) != base.getpixel((88, 60))
+
+    @pytest.mark.parametrize("gap", [(float("nan"), float("nan")), (-1.0, 99.0)])
+    def test_does_not_connect_trail_across_a_gap(self, gap: tuple[float, float]) -> None:
+        """A native break or out-of-bounds sample separates two visible runs."""
+        from PIL import Image
+
+        base = self._make_base_image(width=120, height=120)
+        trail = [(12.0, 99.0), (20.0, 99.0), gap, (88.0, 99.0), (96.0, 99.0)]
+
+        png = render_overlay(base, height=120, trail=trail)
+
+        with Image.open(io.BytesIO(png)) as image:
+            assert image.getpixel((16, 20)) != base.getpixel((16, 20))
+            assert image.getpixel((50, 20)) == base.getpixel((50, 20))
+            assert image.getpixel((92, 20)) != base.getpixel((92, 20))
+
     def test_no_robot_position(self) -> None:
         """render_overlay works with no robot position (trail only or empty)."""
         base = self._make_base_image()
