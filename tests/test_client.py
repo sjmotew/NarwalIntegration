@@ -808,11 +808,11 @@ class TestNarwalClientInit:
         """#185: a command between keepalive ticks must not trust a stale flag."""
         client = NarwalClient("10.0.0.1")
         client._robot_awake = True
-        client._last_broadcast_time = time.monotonic()
-        assert client.robot_awake
-
-        client._last_broadcast_time = time.monotonic() - 60
-        assert not client.robot_awake
+        client._last_broadcast_time = 1000.0
+        with patch("narwal_client.client.time.monotonic", return_value=1005.0):
+            assert client.robot_awake
+        with patch("narwal_client.client.time.monotonic", return_value=1060.0):
+            assert not client.robot_awake
 
     @pytest.mark.asyncio
     async def test_wake_sends_burst_when_flag_is_stale(self) -> None:
@@ -821,13 +821,16 @@ class TestNarwalClientInit:
         client._ws = AsyncMock()
         client._connected.set()
         client._robot_awake = True
-        client._last_broadcast_time = time.monotonic() - 60
+        client._last_broadcast_time = 1000.0
 
         async def burst() -> None:
             client._robot_awake = True
-            client._last_broadcast_time = time.monotonic()
+            client._last_broadcast_time = 1060.0
 
-        with patch.object(client, "_send_wake_burst", side_effect=burst) as wake_burst:
+        with (
+            patch("narwal_client.client.time.monotonic", return_value=1060.0),
+            patch.object(client, "_send_wake_burst", side_effect=burst) as wake_burst,
+        ):
             assert await client.wake(timeout=10.0)
 
         wake_burst.assert_awaited_once()
