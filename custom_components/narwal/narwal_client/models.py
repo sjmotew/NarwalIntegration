@@ -1067,6 +1067,10 @@ class NarwalState:
     #   1 = off dock (both off-dock captures)
     # Perfect dock correlation — primary STANDBY dock signal.
     dock_field11: int = 0
+    # True when the message that set dock_field11 = 1 also carried 3.3 and 47
+    # both reporting the dock (#185). Only that same-message evidence may
+    # outvote field 11; stale stored values must not hide a departure.
+    dock_field11_outvoted: bool = False
 
     # Dock indicator from field 47 (top-level base_status field)
     # Validated via dock_research.py guided test (5 captures):
@@ -1143,12 +1147,9 @@ class NarwalState:
     @property
     def has_explicit_off_dock_signal(self) -> bool:
         """True when dock telemetry explicitly says the robot is not seated."""
-        return dock_fields_report_off_dock(
-            self.dock_presence,
-            self.dock_sub_state,
-            self.dock_field11,
-            self.dock_field47,
-        )
+        if self.dock_presence == 2 or self.dock_sub_state == 2 or self.dock_field47 == 2:
+            return True
+        return self.dock_field11 == 1 and not self.dock_field11_outvoted
 
     def update_dock_evidence_from_base_status(
         self, decoded: dict[str, Any], *, include_activity: bool = True
@@ -1188,6 +1189,7 @@ class NarwalState:
             self.dock_activity = current_activity
         if current_field11 is not None:
             self.dock_field11 = current_field11
+            self.dock_field11_outvoted = current_field11 == 1 and not reports_off_dock
         if current_field47 is not None:
             self.dock_field47 = current_field47
 
@@ -1200,6 +1202,7 @@ class NarwalState:
                 self.dock_activity = 0
             if current_field11 is None and include_activity:
                 self.dock_field11 = 0
+                self.dock_field11_outvoted = False
             if current_field47 is None and include_activity:
                 self.dock_field47 = 0
             self.has_current_dock_presence_signal = reports_docked
@@ -1912,6 +1915,7 @@ class NarwalState:
                 self.dock_field11 = int(decoded["11"])
             except (ValueError, TypeError):
                 self.dock_field11 = 0
+                self.dock_field11_outvoted = False
         # Field 47 = dock indicator (3=docked, 2=undocked)
         if "47" in decoded:
             try:
@@ -1936,6 +1940,17 @@ class NarwalState:
             field3 = field3[0] if field3 else None
         current_field11 = _optional_int(decoded.get("11"))
         current_field47 = _optional_int(decoded.get("47"))
+        if current_field11 is not None:
+            field3_dict = field3 if isinstance(field3, dict) else {}
+            self.dock_field11_outvoted = (
+                current_field11 == 1
+                and not dock_fields_report_off_dock(
+                    _optional_int(field3_dict.get("3")),
+                    _optional_int(field3_dict.get("10")),
+                    current_field11,
+                    current_field47,
+                )
+            )
         preserve_completed_dock_confirmation = (
             self.working_status == WorkingStatus.TASK_COMPLETED
             and self.has_current_dock_presence_signal
@@ -1959,6 +1974,7 @@ class NarwalState:
             self.dock_activity = 0
             if current_field11 is None:
                 self.dock_field11 = 0
+                self.dock_field11_outvoted = False
             if current_field47 is None:
                 self.dock_field47 = 0
             self.has_current_dock_presence_signal = (
@@ -2001,6 +2017,7 @@ class NarwalState:
                     self.dock_sub_state = 0
                 if current_field11 is None:
                     self.dock_field11 = 0
+                    self.dock_field11_outvoted = False
                 if current_field47 is None:
                     self.dock_field47 = 0
             if has_current_dock_fields:
@@ -2105,6 +2122,7 @@ class NarwalState:
                     self.dock_presence = 2
                 if "11" not in decoded:
                     self.dock_field11 = 1
+                    self.dock_field11_outvoted = False
                 if "47" not in decoded:
                     self.dock_field47 = 2
             elif self.dock_activity > 0:
@@ -2118,6 +2136,7 @@ class NarwalState:
                     self.dock_sub_state = 0
                 if "11" not in decoded:
                     self.dock_field11 = 0
+                    self.dock_field11_outvoted = False
                 if "47" not in decoded:
                     self.dock_field47 = 0
             # Log unrecognized sub-fields for future firmware mapping
