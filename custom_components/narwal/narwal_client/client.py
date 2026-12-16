@@ -73,6 +73,7 @@ from .const import (
     fan_level_for_live_command,
 )
 from .models import (
+    dock_fields_report_off_dock,
     DOCK_TASK_DRY_DOCK_BAG,
     DOCK_TASK_DRY_DUST_BIN,
     DOCK_TASK_DRY_MOP,
@@ -231,13 +232,7 @@ def _base_status_dock_evidence(decoded: dict[str, Any] | object) -> bool | None:
         or (field11 is not None and field11 >= 2)
         or field47 in (1, 3)
     )
-    reports_off_dock = (
-        presence == 2
-        or sub_state == 2
-        or field11 == 1
-        or field47 == 2
-    )
-    if reports_off_dock:
+    if dock_fields_report_off_dock(presence, sub_state, field11, field47):
         return False
     if reports_docked:
         return True
@@ -423,7 +418,14 @@ class NarwalClient:
 
     @property
     def robot_awake(self) -> bool:
-        """Return True if the robot has confirmed local reachability."""
+        """Return True if the robot has confirmed local reachability.
+
+        Stale broadcasts count as asleep straight away. The keepalive loop
+        clears the flag only on its next tick, and a command sent in that gap
+        skipped the wake burst and was refused (#185).
+        """
+        if self._robot_awake and self.supports_broadcasts and self._broadcasts_stale():
+            return False
         return self._robot_awake
 
     def _mark_response_received(self) -> None:
@@ -431,6 +433,13 @@ class NarwalClient:
         self._last_response_time = time.monotonic()
         if not self.supports_broadcasts:
             self._robot_awake = True
+
+    def _broadcasts_stale(self) -> bool:
+        """True when broadcasts were flowing but none arrived recently."""
+        return (
+            self._last_broadcast_time > 0
+            and time.monotonic() - self._last_broadcast_time > BROADCAST_STALE_TIMEOUT
+        )
 
     @property
     def last_broadcast_age(self) -> float:
@@ -990,6 +999,12 @@ class NarwalClient:
         """
         if not self.supports_broadcasts:
             return self.connected
+        if self._robot_awake and self._broadcasts_stale():
+            # The keepalive loop clears the flag only on its next tick, so a
+            # command in that gap trusted a robot that had already gone quiet
+            # and was refused before the wake burst went out (#185).
+            _LOGGER.debug("Broadcasts stale — treating robot as asleep")
+            self._robot_awake = False
         if self._robot_awake and not force:
             return True
 

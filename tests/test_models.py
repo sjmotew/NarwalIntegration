@@ -1238,6 +1238,44 @@ class TestNarwalState:
         assert state.dock_field47 == 2
         assert not state.is_docked
 
+    def test_field11_off_dock_outvoted_by_presence_and_field47(self) -> None:
+        """#185: Z10 Ultra v01.07.01.02 sends 11=1 while seated with 3.3=1, 47=1."""
+        state = NarwalState()
+        state.update_from_base_status({"3": {"1": 1, "3": 1}, "11": 1, "47": 1})
+        assert not state.has_explicit_off_dock_signal
+        assert state.has_current_dock_presence_signal
+        assert state.is_docked
+
+    def test_sparse_departure_not_outvoted_by_stale_dock_fields(self) -> None:
+        """A later field 11 = 1 alone is a departure; stored 3.3/47 must not outvote it."""
+        state = NarwalState()
+        state.update_from_base_status({"3": {"1": 1, "3": 1}, "11": 1, "47": 1})
+        assert state.is_docked
+        state.update_dock_evidence_from_base_status(
+            {"3": {"1": 1}, "11": 1}, include_activity=False
+        )
+        assert state.dock_presence == 1 and state.dock_field47 == 1
+        assert state.has_explicit_off_dock_signal
+        assert not state.is_docked
+
+        state = NarwalState()
+        state.update_from_base_status({"3": {"1": 1, "3": 1}, "11": 1, "47": 1})
+        state.update_from_base_status({"3": {"1": 1}, "11": 1})
+        assert state.has_explicit_off_dock_signal
+        assert not state.is_docked
+
+    def test_field11_off_dock_still_wins_without_both_dock_fields(self) -> None:
+        """Field 11 = 1 keeps meaning off dock unless 3.3 and 47 both disagree."""
+        for decoded in (
+            {"3": {"1": 1, "3": 1}, "11": 1},
+            {"3": {"1": 1}, "11": 1, "47": 1},
+            {"3": {"1": 1, "3": 1}, "11": 1, "47": 2},
+        ):
+            state = NarwalState()
+            state.update_from_base_status(decoded)
+            assert state.has_explicit_off_dock_signal, decoded
+            assert not state.is_docked, decoded
+
     def test_update_from_base_status_standby_on_dock_field11(self) -> None:
         """STANDBY(1) with field 11=2 means on dock (validated via dock_research).
 
