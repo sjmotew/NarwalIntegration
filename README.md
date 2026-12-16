@@ -8,7 +8,7 @@
 Local control of Narwal robot vacuums from [Home Assistant](https://www.home-assistant.io/).
 Talks to the robot directly over WebSocket on port 9002: no cloud account, no internet, no credentials.
 
-**Current release: v1.0.12.** What changed, and what might break an automation, is in the
+**Current release: v1.0.13.** What changed, and what might break an automation, is in the
 [CHANGELOG](CHANGELOG.md). Long-form notes per release are under [`docs/`](docs/).
 
 ## Supported models
