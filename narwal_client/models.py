@@ -283,9 +283,15 @@ def dock_fields_report_off_dock(
     in the same status. Letting field 11 win left a docked robot reading
     ``idle`` and refusing every clean (#185). Field 11 = 1 therefore counts
     only when field 3.3 and field 47 do not both report the dock.
+
+    Field 47 = 2 is the same kind of outlier: a Freo Z10 Ultra seated with
+    field 3.3 = 6 and field 11 = 2 still sends it (#185), so it counts only
+    when field 3.3 and field 11 do not both report the dock.
     """
-    if presence == 2 or sub_state == 2 or field47 == 2:
+    if presence == 2 or sub_state == 2:
         return True
+    if field47 == 2:
+        return not (presence in (1, 6) and field11 is not None and field11 >= 2)
     return field11 == 1 and not (presence in (1, 6) and field47 in (1, 3))
 
 
@@ -1078,6 +1084,11 @@ class NarwalState:
     #   2 = off dock (both off-dock captures)
     # Secondary confirmation signal.
     dock_field47: int = 0
+    # True when the message that set dock_field47 = 2 also carried 3.3 in
+    # (1, 6) and field 11 >= 2 (#185). Same-message evidence only: stale
+    # stored fields, and the off-dock default synthesized while cleaning,
+    # must never outvote a 47 = 2.
+    dock_field47_outvoted: bool = False
     has_current_dock_presence_signal: bool = False
 
     # Base station ambient light mode from top-level base_status field 50.
@@ -1147,8 +1158,10 @@ class NarwalState:
     @property
     def has_explicit_off_dock_signal(self) -> bool:
         """True when dock telemetry explicitly says the robot is not seated."""
-        if self.dock_presence == 2 or self.dock_sub_state == 2 or self.dock_field47 == 2:
+        if self.dock_presence == 2 or self.dock_sub_state == 2:
             return True
+        if self.dock_field47 == 2:
+            return not self.dock_field47_outvoted
         return self.dock_field11 == 1 and not self.dock_field11_outvoted
 
     def update_dock_evidence_from_base_status(
@@ -1192,6 +1205,7 @@ class NarwalState:
             self.dock_field11_outvoted = current_field11 == 1 and not reports_off_dock
         if current_field47 is not None:
             self.dock_field47 = current_field47
+            self.dock_field47_outvoted = current_field47 == 2 and not reports_off_dock
 
         if reports_off_dock or reports_docked:
             if current_presence is None and include_activity:
@@ -1940,17 +1954,20 @@ class NarwalState:
             field3 = field3[0] if field3 else None
         current_field11 = _optional_int(decoded.get("11"))
         current_field47 = _optional_int(decoded.get("47"))
-        if current_field11 is not None:
+        if current_field11 is not None or current_field47 is not None:
             field3_dict = field3 if isinstance(field3, dict) else {}
-            self.dock_field11_outvoted = (
-                current_field11 == 1
-                and not dock_fields_report_off_dock(
-                    _optional_int(field3_dict.get("3")),
-                    _optional_int(field3_dict.get("10")),
-                    current_field11,
-                    current_field47,
-                )
+            reports_off_dock = dock_fields_report_off_dock(
+                _optional_int(field3_dict.get("3")),
+                _optional_int(field3_dict.get("10")),
+                current_field11,
+                current_field47,
             )
+            if current_field11 is not None:
+                self.dock_field11_outvoted = current_field11 == 1 and not reports_off_dock
+            if current_field47 is not None:
+                self.dock_field47_outvoted = (
+                    current_field47 == 2 and not reports_off_dock
+                )
         preserve_completed_dock_confirmation = (
             self.working_status == WorkingStatus.TASK_COMPLETED
             and self.has_current_dock_presence_signal
@@ -2125,6 +2142,7 @@ class NarwalState:
                     self.dock_field11_outvoted = False
                 if "47" not in decoded:
                     self.dock_field47 = 2
+                    self.dock_field47_outvoted = False
             elif self.dock_activity > 0:
                 # Cleaning packets synthesize off-dock defaults for omitted
                 # fields. Do not let those stale defaults override a later
