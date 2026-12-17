@@ -1266,6 +1266,14 @@ class TestNarwalState:
             assert state.has_explicit_off_dock_signal, decoded
             assert not state.is_docked, decoded
 
+    def test_field47_off_dock_not_outvoted_by_stale_fields(self) -> None:
+        """#185: only same-message 3.3/11 may outvote 47=2; stored values must not."""
+        state = NarwalState()
+        state.update_from_base_status({"3": {"1": 1, "3": 6}, "11": 2, "47": 3})
+        state.update_dock_evidence_from_base_status({"47": 2}, include_activity=False)
+        assert state.has_explicit_off_dock_signal
+        assert not state.is_docked
+
     def test_sparse_departure_not_outvoted_by_stale_dock_fields(self) -> None:
         """A later field 11 = 1 alone is a departure; stored 3.3/47 must not outvote it."""
         state = NarwalState()
