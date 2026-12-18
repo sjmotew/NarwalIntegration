@@ -4,6 +4,16 @@ On top of [v1.0.12](RELEASE-NOTES-v1.0.12.md). **No breaking changes**, but the 
 
 1,619 tests, up from 1,202.
 
+## Who should upgrade
+
+| Your robot | What changes for you |
+|---|---|
+| Freo Z10 Ultra (CX4) | A command after the robot goes quiet now wakes it first. A docked robot that still reads `idle` is **not yet fixed** for every status: it is tracked in [#185](https://github.com/sjmotew/NarwalIntegration/issues/185) for v1.0.14. |
+| Freo Z Ultra (CX7) | Dock drying no longer locks the controls. Which drying task is running is still not identified ([#171](https://github.com/sjmotew/NarwalIntegration/issues/171)). |
+| Flow, Flow 2 | Maintenance and replacement sensors stop flapping; the feature list is no longer blank in diagnostics. |
+| Several floors | The active floor is followed automatically, and switching floors no longer overwrites the area mapping. |
+| All models | Pick rooms by name, by area, or all at once; long trail passes stay on the map; debug logs no longer carry your account UUID. |
+
 ---
 
 ## A docked Z10 Ultra no longer reads `idle`
