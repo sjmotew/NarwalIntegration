@@ -1254,6 +1254,17 @@ class TestNarwalState:
         assert not state.has_explicit_off_dock_signal
         assert state.is_docked
 
+    def test_sparse_field11_departure_after_outvoted_field47(self) -> None:
+        """A later 11=1 departure must not be hidden by a stored, outvoted 47=2."""
+        state = NarwalState()
+        state.update_from_base_status({"3": {"1": 1, "3": 6}, "11": 2, "47": 2})
+        assert state.is_docked
+        state.update_dock_evidence_from_base_status(
+            {"3": {"1": 1}, "11": 1}, include_activity=False
+        )
+        assert state.has_explicit_off_dock_signal
+        assert not state.is_docked
+
     def test_field47_off_dock_still_wins_without_both_dock_fields(self) -> None:
         """47=2 keeps meaning off dock unless 3.3 and 11 both report the dock."""
         for decoded in (

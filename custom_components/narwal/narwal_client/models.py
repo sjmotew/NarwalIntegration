@@ -1160,8 +1160,8 @@ class NarwalState:
         """True when dock telemetry explicitly says the robot is not seated."""
         if self.dock_presence == 2 or self.dock_sub_state == 2:
             return True
-        if self.dock_field47 == 2:
-            return not self.dock_field47_outvoted
+        if self.dock_field47 == 2 and not self.dock_field47_outvoted:
+            return True
         return self.dock_field11 == 1 and not self.dock_field11_outvoted
 
     def update_dock_evidence_from_base_status(
