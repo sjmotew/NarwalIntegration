@@ -92,3 +92,35 @@ Every release is CI-tested, deployed to a live Home Assistant instance and verif
 Unofficial, community-developed, not affiliated with or endorsed by Narwal. The protocol was
 reverse-engineered from network traffic and the Narwal app; a firmware update may break it at any
 time. No data leaves your network. Use at your own risk. [MIT](LICENSE).
+
+### Experimental: rectangular zone cleaning
+
+Use `narwal.clean_zone` with one docked vacuum and an active map. Supply
+**robot world grid coordinates**, not image pixels or metres. Verify the
+active floor and coordinates before running; the example is illustrative,
+not calibrated for your map. Do not reuse coordinates after remapping.
+
+```yaml
+action: narwal.clean_zone
+target:
+  entity_id: vacuum.example
+data:
+  zones:
+    - [-10, -12, 12, 14]
+    - [18, 12, 30, 28]
+  mode: vacuum
+  suction: standard
+  passes: 1
+```
+
+Each rectangle is [x1, y1, x2, y2] with opposite corners in either order.
+Use 1–8 rectangles, integer coordinates between -32767 and 32767, at least
+two grid units per side. Requests are limited to 4096 interior path points
+and 60000 encoded bytes. All rectangles share the same mode, suction, water,
+mop strength, passes and route options as a single clean_rooms request.
+This action does not combine rooms and zones or modify saved room profiles.
+No map picker is included. Hardware validation on Flow 2 is pending.
+
+Zone encoding and coverage adapted from
+[sytchi/NarwalIntegration](https://github.com/sytchi/NarwalIntegration/tree/f527b72c946795d580418022b8337fbf9e20a4b0)
+under the MIT license.

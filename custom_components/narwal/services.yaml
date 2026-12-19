@@ -148,3 +148,77 @@ get_topic_response:
           step: 0.5
           unit_of_measurement: s
           mode: box
+
+clean_zone:
+  name: Clean rectangular zones
+  description: Experimental. Use world grid coordinates on the active map, not pixels.
+  target:
+    entity:
+      integration: narwal
+      domain: vacuum
+  fields:
+    zones:
+      name: Rectangles
+      description: List of [x1, y1, x2, y2] rectangles in robot world grid units.
+      required: true
+      selector:
+        object:
+    mode:
+      name: Mode
+      default: vacuum_and_mop
+      selector:
+        select:
+          translation_key: clean_mode
+          options:
+            - vacuum
+            - mop
+            - vacuum_then_mop
+            - vacuum_and_mop
+    suction:
+      name: Suction
+      default: standard
+      selector:
+        select:
+          translation_key: suction
+          options:
+            - ai
+            - quiet
+            - standard
+            - strong
+            - super_powerful
+            - ultra_powerful
+    water:
+      name: Water
+      default: normal
+      selector:
+        select:
+          translation_key: water
+          options:
+            - dry
+            - normal
+            - wet
+    mop_strength:
+      name: Mop strength
+      default: normal
+      selector:
+        select:
+          translation_key: mop_strength
+          options:
+            - normal
+            - high
+    passes:
+      name: Passes
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 3
+          mode: box
+    route:
+      name: Route
+      selector:
+        select:
+          translation_key: route
+          options:
+            - standard
+            - meticulous

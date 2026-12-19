@@ -345,6 +345,26 @@ def _url_host(host: str) -> str:
     return f"[{host}]" if version == 6 else host
 
 
+def validate_zones(zones: list[list[int]]) -> list[list[int]]:
+    """Bound allocation before generating the interior coverage points."""
+    if not isinstance(zones, list) or not 1 <= len(zones) <= 8:
+        raise ValueError("Provide 1 to 8 rectangles")
+    points = 0
+    for rect in zones:
+        if not isinstance(rect, list) or len(rect) != 4 or any(
+            type(n) is not int or abs(n) > 32767 for n in rect
+        ):
+            raise ValueError("Expected four signed grid integers per rectangle")
+        x, y, x2, y2 = rect
+        width, height = abs(x - x2), abs(y - y2)
+        if min(width, height) < 2:
+            raise ValueError("Rectangle must have an interior")
+        points += (width - 1) * (height // 2)
+        if points > 4096:
+            raise ValueError("Too many coverage points; split the rectangles")
+    return zones
+
+
 class NarwalClient:
     """Async WebSocket client for communicating with a Narwal vacuum.
 
@@ -1754,6 +1774,104 @@ class NarwalClient:
             "5": {"type": "int"},
         }}}
         return blackboxprotobuf.encode_message({"1": task}, typedef)
+
+    # Coverage and zone wire format adapted from sytchi/NarwalIntegration
+    # f527b72 (MIT; see LICENSE).
+    @staticmethod
+    def _zone_coverage(
+        x_min: int, y_min: int, x_max: int, y_max: int, step: int = 2
+    ) -> list[dict]:
+        """Synthesize a boustrophedon coverage path over a rectangle interior.
+
+        ZoneOption field 4 (coverage) is MANDATORY — the robot returns
+        NOT_APPLICABLE without it and does not compute the path itself — but
+        it does NOT validate the path against its own planner, so a serpentine
+        grid of the interior cells is accepted (verified with a fresh
+        rectangle). Adjacent points differ by 1 to mimic a connected walk.
+        """
+        pts: list[dict] = []
+        direction = 1
+        y = y_min + 1
+        while y < y_max:
+            xs = range(x_min + 1, x_max) if direction > 0 else range(x_max - 1, x_min, -1)
+            for x in xs:
+                pts.append({"1": x, "2": y})
+            direction = -direction
+            y += step
+        if not pts:  # degenerate/tiny rectangle — at least one interior point
+            pts.append({"1": (x_min + x_max) // 2, "2": (y_min + y_max) // 2})
+        return pts
+
+    def _build_zone_clean_payload(
+        self, zones: list[list[int]], map_id: int, settings: RoomCleanSettings
+    ) -> bytes:
+        """Encode custom rectangles in native world grid coordinates."""
+        import blackboxprotobuf
+
+        validate_zones(zones)
+        param = self._clean_param_for_settings(settings)
+        param.setdefault("8", 1)
+        param["9"] = 1
+        items = []
+        for idx, (x1, y1, x2, y2) in enumerate(zones):
+            x_min, x_max = min(x1, x2), max(x1, x2)
+            y_min, y_max = min(y1, y2), max(y1, y2)
+            vertices = [
+                {"1": x_min, "2": y_max},
+                {"1": x_max, "2": y_max},
+                {"1": x_max, "2": y_min},
+                {"1": x_min, "2": y_min},
+            ]
+            items.append({
+                "1": {"1": 2, "2": idx + 1, "3": vertices,
+                      "4": self._zone_coverage(x_min, y_min, x_max, y_max)},
+                "2": dict(param),
+                "3": idx + 1,
+            })
+        task = {
+            "1": map_id,
+            "2": items if len(items) > 1 else items[0],
+            "3": {"1": 1},  # TaskOption{1:1}
+            "5": self._task_type_for_settings([settings]),  # taskType from clean mode
+        }
+        point_td = {"type": "message", "seen_repeated": True,
+                    "message_typedef": {"1": {"type": "int"}, "2": {"type": "int"}}}
+        item_typedef = {
+            "type": "message",
+            "seen_repeated": True,
+            "message_typedef": {
+                "1": {"type": "message", "message_typedef": {
+                    "1": {"type": "int"}, "2": {"type": "int"},
+                    "3": point_td, "4": point_td,
+                }},
+                "2": {"type": "message",
+                      "message_typedef": {k: {"type": "int"} for k in param}},
+                "3": {"type": "int"},
+            },
+        }
+        typedef = {"1": {"type": "message", "message_typedef": {
+            "1": {"type": "int"},
+            "2": item_typedef,
+            "3": {"type": "message", "message_typedef": {"1": {"type": "int"}}},
+            "5": {"type": "int"},
+        }}}
+        return blackboxprotobuf.encode_message({"1": task}, typedef)
+
+    async def start_zone(
+        self, zones: list[list[int]], settings: RoomCleanSettings
+    ) -> CommandResponse:
+        """Submit a single zone task; never fall back to a whole-map clean."""
+        async with self._robot_start_lock:
+            active = self.state.map_data
+            if not active or not active.map_id or not self.state.is_docked or self._start_blocked():
+                return CommandResponse(result_code=CommandResult.NOT_APPLICABLE)
+            payload = self._build_zone_clean_payload(zones, active.map_id, settings)
+            if len(payload) > 60000:
+                raise ValueError("Encoded zone task too large; split the rectangles")
+            resp = await self.send_command(TOPIC_CMD_CLEAN_TASK, payload=payload, timeout=10.0)
+            if _accepted_response(resp):
+                self.state.assume_robot_clean()
+            return resp
 
     async def start_rooms(
         self,
