@@ -268,3 +268,30 @@ Notes:
   clean-settings block.
 - Omit the settings steps you don't care about; whatever you leave alone keeps its current
   value.
+
+## Experimental Freo Mind (Flow 2)
+
+For a single room in vacuum-then-mop mode, `narwal.clean_rooms` can request the
+native Freo Mind mode using `freo_mind: true`. This is opt-in; existing calls
+are unchanged. Use nominal standard settings as in the verified app task:
+
+```yaml
+action: narwal.clean_rooms
+target:
+  entity_id: vacuum.narwal_flow_2_vacuum
+data:
+  rooms: [4]  # replace with your room ID
+  mode: vacuum_then_mop
+  freo_mind: true
+  route: standard
+```
+
+Confirmed on Flow 2 firmware `v01.10.31.07` by comparing read-only
+`clean/current_clean_task/get` responses after app-started standard and Freo
+Mind cleans. The only task differences were `CleanParam` tag 9 = 1 and
+`TaskOption` tag 1 = 1. Sending these through `clean/start_clean` was accepted,
+and the active task read back identically to the app-started Freo Mind task.
+The robot was observed cleaning. Adaptive water usage and extra passes have not
+been measured separately. Other modes, multiple rooms, other models, and other
+firmware versions have not been validated; the HA service rejects unsupported
+model/mode/room-count combinations. The local start guards remain in effect.
