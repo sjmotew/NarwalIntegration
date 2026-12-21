@@ -4,6 +4,7 @@
 - Home Assistant custom integration for Narwal vacuums; local WebSocket API on port 9002. Repo: sjmotew/NarwalIntegration.
 - `narwal_client/` and `custom_components/narwal/narwal_client/` MUST stay identical (HACS needs the embedded copy).
 - Use `py`, not `python`. Tests: `py -m pytest -q`. Use `gh` for GitHub; merge stacked PRs with `gh pr merge --merge` in order.
+- PRs: fill in `.github/pull_request_template.md`; link issues with `Fixes #N` (or `Refs #N` to keep one open).
 - Release discipline: CI green on the exact SHA → deploy to HA at 10.0.0.5 → verify live → tag. Never tag first.
 - Tests cannot catch Hassfest manifest rules; check the Hassfest CI job, not just Tests.
 
