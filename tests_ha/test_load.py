@@ -125,9 +125,9 @@ async def test_entry_unloads_cleanly(
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "Known HA 2027.8 deprecations: via_device in DeviceInfo (entity.py) and "
-        "dr.async_get_device(identifiers=...) in __init__.py. Remove this marker "
-        "when both are fixed; strict=True makes the fix itself flip the test."
+        "Known HA 2027.8 deprecation: via_device in DeviceInfo (entity.py). The "
+        "dr.async_get_device lookup in __init__.py is already migrated. Remove this "
+        "marker when via_device is fixed; strict=True makes the fix itself flip the test."
     ),
 )
 async def test_no_deprecation_reports_from_narwal(
