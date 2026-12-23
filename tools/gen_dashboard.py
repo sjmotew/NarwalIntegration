@@ -24,7 +24,7 @@ Outputs, all plain YAML you paste into your own dashboard / config:
   room and start, so a room's own profile is used (``narwal.clean_rooms``
   deliberately takes explicit settings and ignores profiles)
 
-Requires the ``state-switch`` custom card (HACS: lovelace-state-switch).
+Requires the ``state-switch`` custom card (Marketplace/HACS: lovelace-state-switch).
 """
 
 from __future__ import annotations

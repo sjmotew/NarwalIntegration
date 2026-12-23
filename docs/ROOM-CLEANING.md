@@ -101,7 +101,7 @@ Enable the room profile entities you actually use, then run
 registry. It emits a **room-picker section**: one dropdown, and only the chosen room's controls
 on screen, plus a Whole-house panel for the defaults, Start / Clear-selection buttons, a
 `script` that cleans exactly one room with its own profile, and a Dock-tasks section. Paste the
-YAML into any sections-view dashboard. Needs the `state-switch` card from HACS.
+YAML into any sections-view dashboard. Needs the `state-switch` card from the Marketplace (HACS).
 
 ## `narwal.clean_rooms`
 
