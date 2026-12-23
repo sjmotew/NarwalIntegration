@@ -145,7 +145,8 @@ async def test_no_deprecation_reports_from_narwal(
     reports = [
         r.getMessage()
         for r in caplog.records
-        if "custom integration 'narwal'" in r.getMessage()
-        or "custom integration narwal" in r.getMessage()
+        # HA's own "We found a custom integration narwal which has not been tested"
+        # notice is not a deprecation; only "Detected that custom integration ..." is.
+        if "Detected that custom integration 'narwal'" in r.getMessage()
     ]
     assert not reports, "\n".join(reports)
