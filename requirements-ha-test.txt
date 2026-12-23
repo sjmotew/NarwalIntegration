@@ -8,3 +8,8 @@ pytest-homeassistant-custom-component==0.13.375
 # Recent harness releases need Python >= 3.14; the harness lags core, so re-pin when a 2026.12 build appears (#222).
 
 PyTurboJPEG==1.8.3
+
+# HA constrains this through package_constraints.txt, which pip does not read; its own
+# dependency only says >=4.0, so pip picks the newest (10.x) and the harness patch
+# habluetooth.util.recover_adapter fails. Pin what HA 2026.10.4 pins.
+habluetooth==7.1.2
