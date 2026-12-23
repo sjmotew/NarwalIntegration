@@ -125,14 +125,6 @@ async def test_entry_unloads_cleanly(
     silent_robot["disconnect"].assert_awaited()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "Known HA 2027.8 deprecation: via_device in DeviceInfo (entity.py). The "
-        "dr.async_get_device lookup in __init__.py is already migrated. Remove this "
-        "marker when via_device is fixed; strict=True makes the fix itself flip the test."
-    ),
-)
 async def test_no_deprecation_reports_from_narwal(
     hass: HomeAssistant,
     flow_entry: MockConfigEntry,
@@ -153,7 +145,8 @@ async def test_no_deprecation_reports_from_narwal(
     reports = [
         r.getMessage()
         for r in caplog.records
-        if "custom integration 'narwal'" in r.getMessage()
-        or "custom integration narwal" in r.getMessage()
+        # HA's own "We found a custom integration narwal which has not been tested"
+        # notice is not a deprecation; only "Detected that custom integration ..." is.
+        if "Detected that custom integration 'narwal'" in r.getMessage()
     ]
     assert not reports, "\n".join(reports)

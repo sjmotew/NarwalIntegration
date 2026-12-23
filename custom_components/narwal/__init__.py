@@ -45,6 +45,7 @@ from .coordinator import (
     NarwalCoordinator,
     can_prepare_clean_start,
 )
+from .entity import narwal_robot_device_info
 from .narwal_client import (
     CommandResult,
     FanLevel,
@@ -722,9 +723,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: NarwalConfigEntry) -> bo
     entry.runtime_data = coordinator
     _domain_data(hass)[entry.entry_id] = coordinator
 
+    # The dock links to the robot by registry id, so the robot's device must exist
+    # before any platform builds a dock entity.
+    device_registry = dr.async_get(hass)
+    robot_info = narwal_robot_device_info(coordinator)
+    device_registry.async_get_or_create(
+        config_entry_id=entry.entry_id,
+        identifiers=robot_info["identifiers"],
+        manufacturer=robot_info["manufacturer"],
+        model=robot_info["model"],
+        name=robot_info["name"],
+    )
+
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
-    device_registry = dr.async_get(hass)
     identifier = (DOMAIN, entry.data["device_id"])
     # async_get_device is deprecated (removed in HA 2027.8) because identifiers are no
     # longer unique across config entries; the per-entry lookup replaces it but does
