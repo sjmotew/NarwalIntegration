@@ -99,8 +99,11 @@ async def test_entry_sets_up_every_platform(
     assert state.state != "unavailable"
 
     devices = dr.async_get(hass)
-    robot = devices.async_get_device(identifiers={(DOMAIN, DEVICE_ID)})
-    dock = devices.async_get_device(identifiers={(DOMAIN, f"{DEVICE_ID}_dock")})
+    # async_get_device is deprecated and raises in the harness; async_get_devices is not.
+    robot = next(iter(devices.async_get_devices(identifiers={(DOMAIN, DEVICE_ID)})), None)
+    dock = next(
+        iter(devices.async_get_devices(identifiers={(DOMAIN, f"{DEVICE_ID}_dock")})), None
+    )
     assert robot is not None and dock is not None
     assert dock.via_device_id == robot.id
 
@@ -125,9 +128,9 @@ async def test_entry_unloads_cleanly(
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "Known HA 2027.8 deprecations: via_device in DeviceInfo (entity.py) and "
-        "dr.async_get_device(identifiers=...) in __init__.py. Remove this marker "
-        "when both are fixed; strict=True makes the fix itself flip the test."
+        "Known HA 2027.8 deprecation: via_device in DeviceInfo (entity.py). The "
+        "dr.async_get_device lookup in __init__.py is already migrated. Remove this "
+        "marker when via_device is fixed; strict=True makes the fix itself flip the test."
     ),
 )
 async def test_no_deprecation_reports_from_narwal(

@@ -1,9 +1,15 @@
 # Real-Home-Assistant load tests (tests_ha/). Pinned on purpose: bump deliberately,
 # together with the HA version it brings, and run `py -m pytest tests_ha -q` before merging.
 -r requirements.txt
-pytest-homeassistant-custom-component==0.13.316
+pytest-homeassistant-custom-component==0.13.375
 # Requirements of the core components our platforms depend on (camera -> PyTurboJPEG).
 # Real HA installs these itself when the platform loads; the test harness does not.
-# Versions are the ones pinned by HA 2026.2.3 (see each component manifest).
+# Versions are the ones pinned by HA 2026.10.4 (see each component manifest).
+# Recent harness releases need Python >= 3.14; the harness lags core, so re-pin when a 2026.12 build appears (#222).
 
-PyTurboJPEG==1.8.0
+PyTurboJPEG==1.8.3
+
+# HA constrains this through package_constraints.txt, which pip does not read; its own
+# dependency only says >=4.0, so pip picks the newest (10.x) and the harness patch
+# habluetooth.util.recover_adapter fails. Pin what HA 2026.10.4 pins.
+habluetooth==7.1.2

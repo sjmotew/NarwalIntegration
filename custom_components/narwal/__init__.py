@@ -725,9 +725,15 @@ async def async_setup_entry(hass: HomeAssistant, entry: NarwalConfigEntry) -> bo
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
     device_registry = dr.async_get(hass)
-    device = device_registry.async_get_device(
-        identifiers={(DOMAIN, entry.data["device_id"])}
-    )
+    identifier = (DOMAIN, entry.data["device_id"])
+    # async_get_device is deprecated (removed in HA 2027.8) because identifiers are no
+    # longer unique across config entries; the per-entry lookup replaces it but does
+    # not exist on older Home Assistant (our minimum is 2026.3), so fall back to it.
+    get_by_identifier = getattr(device_registry, "async_get_device_by_identifier", None)
+    if get_by_identifier is not None:
+        device = get_by_identifier(identifier, entry.entry_id)
+    else:
+        device = device_registry.async_get_device(identifiers={identifier})
     if device is not None:
         device_registry.async_update_device(
             device.id,

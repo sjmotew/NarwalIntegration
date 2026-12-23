@@ -145,7 +145,12 @@ async def test_active_map_survives_a_raising_entity(
             assert msg["result"]["map"]["id"] == 2
 
     silent_robot["fetch_map"].assert_awaited_once()
-    assert "Error telling the Narwal entities" in caplog.text
+    # Newer Home Assistant guards listener callbacks itself and logs the failure first,
+    # so ours may never run; either message proves the failure was logged, not raised.
+    assert (
+        "Error telling the Narwal entities" in caplog.text
+        or "Unexpected error updating listener" in caplog.text
+    )
     assert "RuntimeError: entity broke" in caplog.text
 
 

@@ -47,8 +47,13 @@ async def test_names_follow_the_configured_language(
     assert await hass.config_entries.async_setup(flow_entry.entry_id)
     await hass.async_block_till_done()
 
-    dock = dr.async_get(hass).async_get_device(
-        identifiers={(DOMAIN, f"{DEVICE_ID}_dock")}
+    dock = next(
+        iter(
+            dr.async_get(hass).async_get_devices(
+                identifiers={(DOMAIN, f"{DEVICE_ID}_dock")}
+            )
+        ),
+        None,
     )
     assert dock is not None
     assert dock.name == dock_name
