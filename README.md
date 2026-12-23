@@ -2,7 +2,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/sjmotew/NarwalIntegration?label=release)](https://github.com/sjmotew/NarwalIntegration/releases/latest)
 [![CI](https://github.com/sjmotew/NarwalIntegration/actions/workflows/validate.yml/badge.svg)](https://github.com/sjmotew/NarwalIntegration/actions/workflows/validate.yml)
-[![HACS custom](https://img.shields.io/badge/HACS-custom%20repository-41BDF5)](#installation)
+[![Marketplace custom](https://img.shields.io/badge/Marketplace-custom%20repository-41BDF5)](#installation)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 Local control of Narwal robot vacuums from [Home Assistant](https://www.home-assistant.io/).
@@ -35,8 +35,14 @@ Another model? Run `nmap -p 9002 <vacuum-ip>`; if the port is open, [open an iss
 
 Requires Home Assistant 2026.3 or newer and port 9002 reachable from Home Assistant to the robot.
 
-**HACS:** HACS → ⋮ → **Custom repositories** → add `https://github.com/sjmotew/NarwalIntegration`
-as *Integration* → download **Narwal Flow Robot Vacuum** → restart Home Assistant.
+**Marketplace (Home Assistant 2026.11 and newer):** Settings → **Marketplace** → ⋮ → **Add from link** →
+`https://github.com/sjmotew/NarwalIntegration` → download **Narwal Flow Robot Vacuum** → restart Home Assistant.
+Custom repositories need the Marketplace's GitHub connection (device sign-in) and are checked for new
+releases every 48 hours, so an update can take up to two days to appear; use **Install another version**
+to pick one sooner.
+
+**HACS (older Home Assistant):** HACS → ⋮ → **Custom repositories** → add the same URL as *Integration* →
+download → restart. HACS installs migrate to the Marketplace automatically when you update to 2026.11.
 
 **Manual:** copy `custom_components/narwal/` into your `config/custom_components/` and restart.
 

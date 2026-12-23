@@ -1,7 +1,7 @@
 # Changelog
 
 All notable changes to this integration, newest first. Each version links to the
-[GitHub release](https://github.com/sjmotew/NarwalIntegration/releases) (what HACS installs)
+[GitHub release](https://github.com/sjmotew/NarwalIntegration/releases) (what the Marketplace and HACS install)
 and to the long-form notes under `docs/`, which carry the full story, the evidence and the
 credits. Versions are git tags on `master`; every tag was deployed to a live Home Assistant
 instance and verified on hardware before it was pushed.

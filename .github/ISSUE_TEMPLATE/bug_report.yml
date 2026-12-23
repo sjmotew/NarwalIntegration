@@ -30,7 +30,7 @@ body:
     id: integration_version
     attributes:
       label: Integration Version
-      description: "Found in HACS or the manifest.json file"
+      description: "Found in the Marketplace, HACS or the manifest.json file"
       placeholder: "0.3.0"
     validations:
       required: true
@@ -40,6 +40,7 @@ body:
     attributes:
       label: Installation Method
       options:
+        - Marketplace
         - HACS
         - Manual
     validations:

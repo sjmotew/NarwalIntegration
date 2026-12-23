@@ -1,13 +1,13 @@
 # Setup details
 
-The [README](../README.md#installation) covers the normal path: install from HACS, let
+The [README](../README.md#installation) covers the normal path: install from the Marketplace (or HACS), let
 discovery find the robot, pick the model. This page is for everything that can go sideways
 on the way there.
 
 ## Only one Narwal integration at a time
 
 A separate project, [nadavbau/narwal-integration](https://github.com/nadavbau/narwal-integration),
-also installs to `custom_components/narwal`, so HACS cannot hold both; installing one replaces
+also installs to `custom_components/narwal`, so the Marketplace and HACS cannot hold both; installing one replaces
 the other. Neither project can rename without orphaning its users' existing config entries and
 entity ids, so this is expected rather than a bug you can work around. Pick whichever suits
 your hardware ([#84](https://github.com/sjmotew/NarwalIntegration/issues/84)).
