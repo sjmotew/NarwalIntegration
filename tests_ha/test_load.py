@@ -99,8 +99,11 @@ async def test_entry_sets_up_every_platform(
     assert state.state != "unavailable"
 
     devices = dr.async_get(hass)
-    robot = devices.async_get_device(identifiers={(DOMAIN, DEVICE_ID)})
-    dock = devices.async_get_device(identifiers={(DOMAIN, f"{DEVICE_ID}_dock")})
+    # async_get_device is deprecated and raises in the harness; async_get_devices is not.
+    robot = next(iter(devices.async_get_devices(identifiers={(DOMAIN, DEVICE_ID)})), None)
+    dock = next(
+        iter(devices.async_get_devices(identifiers={(DOMAIN, f"{DEVICE_ID}_dock")})), None
+    )
     assert robot is not None and dock is not None
     assert dock.via_device_id == robot.id
 
