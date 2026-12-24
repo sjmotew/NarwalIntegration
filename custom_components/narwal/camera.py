@@ -493,7 +493,9 @@ class NarwalMapCamera(NarwalEntity, Camera):
             self.async_write_ha_state()
             return
 
-        placement = map_placement(static_map)
+        # The edit version changes with every map edit (carpets, forbidden zones),
+        # which placement alone does not see.
+        placement = (*map_placement(static_map), getattr(static_map, "edit_version", 0))
         map_options_key = (
             self._map_option(CONF_SHOW_ROOM_LABELS),
             self._map_option(CONF_SHOW_FURNITURE),
@@ -582,7 +584,9 @@ class NarwalMapCamera(NarwalEntity, Camera):
 
         # Rebuild the base map only when the static map changes: a floor switch
         # outside a clean can keep created_at (0 without field 34).
-        placement = map_placement(static_map)
+        # The edit version changes with every map edit (carpets, forbidden zones),
+        # which placement alone does not see.
+        placement = (*map_placement(static_map), getattr(static_map, "edit_version", 0))
         map_options_key = (
             self._map_option(CONF_SHOW_ROOM_LABELS),
             self._map_option(CONF_SHOW_FURNITURE),
