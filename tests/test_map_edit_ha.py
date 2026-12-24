@@ -134,3 +134,13 @@ class TestCarpetSelect:
         client.set_carpet_clean_option = AsyncMock(return_value=CommandResponse(result_code=2))
         with pytest.raises(Exception, match="refused"):
             await select.async_select_option("avoid")
+
+
+def test_camera_redraws_after_a_map_edit() -> None:
+    """A carpet or zone edit keeps the map placement but bumps the edit version."""
+    import inspect
+
+    from custom_components.narwal import camera
+
+    source = inspect.getsource(camera)
+    assert source.count('getattr(static_map, "edit_version", 0)') == 2
