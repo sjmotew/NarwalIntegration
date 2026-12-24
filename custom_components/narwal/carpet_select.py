@@ -17,8 +17,8 @@ from .narwal_client.map_edit import CarpetCleanOption
 _LOGGER = logging.getLogger(__name__)
 
 CARPET_OPTIONS: dict[str, CarpetCleanOption] = {
-    "drive_over": CarpetCleanOption.ACROSS,
-    "boost_suction": CarpetCleanOption.PRESSURE,
+    "cross": CarpetCleanOption.ACROSS,  # lift the mop, cross without cleaning
+    "clean": CarpetCleanOption.PRESSURE,
     "ignore": CarpetCleanOption.IGNORE,
     "avoid": CarpetCleanOption.AVOID,
 }

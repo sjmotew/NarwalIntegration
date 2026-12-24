@@ -11,7 +11,7 @@ its own map or place markers on the camera image. All positions are map grid coo
 | `path` | `[[[x, y], …], …]` | Trail of the current clean as segments, decimated to at most 400 points with the newest kept dense |
 | `calibration_points` | `[{vacuum: {x, y}, map: {x, y}}, …]` | Three grid points and their pixels in the camera image, after rotation and zoom |
 | `rooms` | `{id: {x0, y0, x1, y1, pos_x, pos_y, name, outline}}` | Room bounding boxes and label positions in grid coordinates |
-| `carpets` | `{id: {x0, y0, x1, y1, outline, option, user_drawn}}` | Carpets from the robot's map. `option` is the carpet's own clean option: 1 drive over, 2 boost suction, 3 ignore, 4 avoid. See [MAP-EDITING.md](MAP-EDITING.md) |
+| `carpets` | `{id: {x0, y0, x1, y1, outline, option, user_drawn}}` | Carpets from the robot's map. `option` is the carpet's own clean option: 1 cross without cleaning, 2 clean, 3 ignore, 4 avoid. See [MAP-EDITING.md](MAP-EDITING.md) |
 | `forbidden_zones` | `{id: {x0, y0, x1, y1, outline, blocks}}` | Forbidden zones; `blocks` 1 vacuum, 2 mop, 3 both |
 
 `calibration_points` and `rooms` follow the format map cards such as

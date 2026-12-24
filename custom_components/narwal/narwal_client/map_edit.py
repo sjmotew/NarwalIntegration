@@ -17,8 +17,8 @@ from typing import Any
 class CarpetCleanOption(IntEnum):
     """How the robot treats a carpet (``CarpetCleanOption`` in the app)."""
 
-    ACROSS = 1  # drive over it
-    PRESSURE = 2  # boost suction on it
+    ACROSS = 1  # lift the mop and cross it without cleaning ("Cross the carpet without cleaning")
+    PRESSURE = 2  # clean it (the app's "Clean")
     IGNORE = 3
     AVOID = 4
 
