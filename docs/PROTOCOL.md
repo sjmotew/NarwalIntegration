@@ -677,8 +677,14 @@ Carpet {
 }
 ```
 
-`CarpetCleanOption`: 1 `ACROSS` (drive over), 2 `PRESSURE` (boost suction), 3 `IGNORE`,
-4 `AVOID`.
+`CarpetCleanOption`, with the app's own labels (`carpet_option_action_*` in its translations):
+
+| Value | Name | App label | App explanation |
+|---|---|---|---|
+| 1 | `ACROSS` | "Cross the carpet without cleaning" | lifts the mop pads and crosses carpets instead of cleaning them |
+| 2 | `PRESSURE` | "Clean" | |
+| 3 | `IGNORE` | "Ignore it" | follows the current cleaning mode, as if there were no carpet |
+| 4 | `AVOID` | "Avoid" | avoids carpets; suggested above 7 mm pile. Not allowed for a carpet in front of the dock exit |
 
 The Flow 2 has two: id 4, 28 × 40 cells, option 2, source not set (detected), and id 2, a
 runner, option 2, source 1 (drawn by the user). Id 4 matches the dense back-and-forth pattern the
@@ -717,7 +723,7 @@ robot drives on that carpet during a clean.
 `config/get` (`GetConfig.Response.Config`, under field 2) uses the same numbers up to 17 and is
 shifted by one from 44 on: priority is **46**, deep clean **47**, adapt strategy **52**, side
 brush **53**, new-carpet deep clean **54**. Field 45 there is a date string. The Flow 2 above
-answers `8: 1, 15: 2, 17: 2, 46: 2, 47: 2, 51: 2`: carpet cleaning on, boost suction, carpets
+answers `8: 1, 15: 2, 17: 2, 46: 2, 47: 2, 51: 2`: carpet cleaning on, clean carpets, carpets
 first, deep clean on, side brush on.
 
 So "skip carpets for this clean" ([#193](https://github.com/sjmotew/NarwalIntegration/issues/193))
@@ -731,7 +737,9 @@ showed three changes, the robot having adjusted two related fields itself:
 `78 02` brought back the original reply byte for byte, including 8 and 17. Per carpet it is a
 `CarpetOperation {1: id, 2: 4}` through `map/operation` (operation 0 is the default and is
 left out). On the Flow 2, `... 22 06 32 04 08 04 10 04` set carpet 4 to `AVOID` (map field
-2.26.4 read 4 in the reply), and `10 02` set it back.
+2.26.4 read 4 in the reply), `10 01` to `ACROSS`, and `10 02` back. The app's map editor sets
+carpets one by one this way. The robot-wide `config/set` field 15 is a separate setting, so a
+single carpet can be crossed for one clean without touching the others.
 
 ---
 
