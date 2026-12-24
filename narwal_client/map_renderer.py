@@ -1039,6 +1039,30 @@ def render_map_png(
     return buf.getvalue()
 
 
+def _rotated_box(
+    cx: float, cy: float, half_w: float, half_h: float, angle: float | None
+) -> list[tuple[float, float]]:
+    """Return the four image-space corners of a box turned by ``angle``.
+
+    The robot stores each obstacle's rotation in degrees, counter-clockwise
+    in world space (ObstacleInfo.angle, field 4). The image's Y axis points
+    down, so the angle is negated to keep the turn counter-clockwise on
+    screen. That direction is unconfirmed: every map seen so far has only
+    right angles, where both directions draw the same box (#216).
+    """
+    rad = math.radians(-(angle or 0.0))
+    cos_a, sin_a = math.cos(rad), math.sin(rad)
+    return [
+        (cx + dx * cos_a - dy * sin_a, cy + dx * sin_a + dy * cos_a)
+        for dx, dy in (
+            (-half_w, -half_h),
+            (half_w, -half_h),
+            (half_w, half_h),
+            (-half_w, half_h),
+        )
+    ]
+
+
 def render_base_map(
     compressed: bytes,
     width: int,
@@ -1164,17 +1188,16 @@ def render_base_map(
             half_w = max(scale, int(obs.width * scale / 2))
             half_h = max(scale, int(obs.height * scale / 2))
             color = OBSTACLE_COLORS.get(obs.type_id, OBSTACLE_COLOR_DEFAULT)
-            draw.rectangle(
-                [img_x - half_w, img_y - half_h, img_x + half_w, img_y + half_h],
-                outline=color, width=max(1, scale // 2),
-            )
+            corners = _rotated_box(img_x, img_y, half_w, half_h, obs.angle)
+            draw.polygon(corners, outline=color, width=max(1, scale // 2))
             if show_obstacle_labels:
                 label = obs.display_name
                 bbox = obs_font.getbbox(label)
                 th = bbox[3] - bbox[1]
+                top = min(y for _, y in corners)
                 _draw_label(
                     draw,
-                    (img_x, img_y - half_h - th - (3 * scale)),
+                    (img_x, top - th - (3 * scale)),
                     label,
                     fill=color,
                     font=obs_font,
