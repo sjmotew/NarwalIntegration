@@ -17,6 +17,7 @@ from narwal_client.map_renderer import (
     MAP_RENDER_SCALE,
     OBSTACLE_COLOR_DEFAULT,
     OBSTACLE_COLORS,
+    _rotated_box,
     _scaled_coord,
     _transform_point,
     calibration_points,
@@ -291,6 +292,63 @@ class TestObstacleRendering:
         assert result is not None
         assert isinstance(result, Image.Image)
         assert result.size == (width * MAP_RENDER_SCALE, height * MAP_RENDER_SCALE)
+
+    @staticmethod
+    def _outline_extent(angle: float) -> tuple[int, int]:
+        """Render one wide, flat box and return the (width, height) of its outline."""
+        width, height = 60, 60
+        compressed = _make_room_grid(width, height, room_id=1)
+        obstacles = [
+            ObstacleInfo(
+                id=1, type_id=14, center_x=30.0, center_y=30.0,
+                width=20.0, height=4.0, angle=angle,
+            ),
+        ]
+        image = render_base_map(
+            compressed, width, height,
+            obstacles=obstacles, origin_x=0, origin_y=0,
+            show_obstacle_labels=False, show_room_labels=False, show_dock=False,
+        )
+        assert image is not None
+        color = OBSTACLE_COLORS[14]
+        pixels = [
+            (x, y)
+            for y in range(image.height)
+            for x in range(image.width)
+            if image.getpixel((x, y))[:3] == color
+        ]
+        assert pixels, "obstacle outline not drawn"
+        xs = [x for x, _ in pixels]
+        ys = [y for _, y in pixels]
+        return max(xs) - min(xs), max(ys) - min(ys)
+
+    def test_unrotated_obstacle_is_drawn_wide(self) -> None:
+        """A 20x4 box at 0 degrees is wider than it is tall."""
+        w, h = self._outline_extent(0.0)
+        assert w > 3 * h
+
+    @pytest.mark.parametrize("angle", [90.0, -90.0, 270.0])
+    def test_right_angle_obstacle_is_drawn_tall(self, angle: float) -> None:
+        """ObstacleInfo.angle turns the box: a 20x4 box at 90 degrees is tall (#216)."""
+        w, h = self._outline_extent(angle)
+        assert h > 3 * w
+
+    def test_rotated_box_quarter_turn_swaps_extents(self) -> None:
+        corners = _rotated_box(100, 100, 10, 2, 90.0)
+        xs = [x for x, _ in corners]
+        ys = [y for _, y in corners]
+        assert max(xs) - min(xs) == pytest.approx(4)
+        assert max(ys) - min(ys) == pytest.approx(20)
+
+    def test_rotated_box_positive_angle_turns_counter_clockwise_on_screen(self) -> None:
+        """Pins the assumed direction: positive = counter-clockwise as seen.
+
+        Unconfirmed against the app (#216). The box's right-hand edge midpoint
+        must move up the image (smaller y) for a positive angle.
+        """
+        corners = _rotated_box(100, 100, 10, 2, 45.0)
+        right_mid_y = (corners[1][1] + corners[2][1]) / 2
+        assert right_mid_y < 100
 
     def test_obstacle_type_colors_exist(self) -> None:
         """OBSTACLE_COLORS dict has entries for all furniture enum types."""
