@@ -187,8 +187,8 @@
       "carpet_handling": {
         "name": "Carpet handling",
         "state": {
-          "drive_over": "Drive over",
-          "boost_suction": "Boost suction",
+          "cross": "Cross without cleaning",
+          "clean": "Clean",
           "ignore": "Ignore",
           "avoid": "Avoid"
         }
@@ -294,8 +294,8 @@
     },
     "carpet_option": {
       "options": {
-        "drive_over": "Drive over",
-        "boost_suction": "Boost suction",
+        "cross": "Cross without cleaning",
+        "clean": "Clean",
         "ignore": "Ignore",
         "avoid": "Avoid"
       }
@@ -386,7 +386,7 @@
     },
     "set_carpet_option": {
       "name": "Set carpet option",
-      "description": "Set how the robot treats individual carpets of its map. The robot uses these only while per-carpet handling is on in the Narwal app; otherwise the Carpet handling select applies to all carpets.",
+      "description": "Set how the robot treats individual carpets of its map, as the Narwal app's map editor does (cross without cleaning, clean, ignore, avoid).",
       "fields": {
         "option": {
           "name": "Option"

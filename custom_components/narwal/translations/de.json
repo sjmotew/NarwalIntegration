@@ -187,8 +187,8 @@
       "carpet_handling": {
         "name": "Teppichbehandlung",
         "state": {
-          "drive_over": "Überfahren",
-          "boost_suction": "Saugkraft erhöhen",
+          "cross": "Ohne Reinigung überqueren",
+          "clean": "Reinigen",
           "ignore": "Ignorieren",
           "avoid": "Vermeiden"
         }
@@ -294,8 +294,8 @@
     },
     "carpet_option": {
       "options": {
-        "drive_over": "Überfahren",
-        "boost_suction": "Saugkraft erhöhen",
+        "cross": "Ohne Reinigung überqueren",
+        "clean": "Reinigen",
         "ignore": "Ignorieren",
         "avoid": "Vermeiden"
       }
@@ -378,7 +378,7 @@
     },
     "set_carpet_option": {
       "name": "Teppich-Option setzen",
-      "description": "Legt fest, wie der Roboter einzelne Teppiche seiner Karte behandelt. Gilt nur, solange in der Narwal-App die Einstellung je Teppich aktiv ist; sonst gilt die Auswahl Teppichbehandlung für alle Teppiche.",
+      "description": "Legt fest, wie der Roboter einzelne Teppiche seiner Karte behandelt, wie im Karteneditor der Narwal-App (ohne Reinigung überqueren, reinigen, ignorieren, vermeiden).",
       "fields": {
         "option": {
           "name": "Option"

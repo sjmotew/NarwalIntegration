@@ -71,7 +71,7 @@ def _build_carpets_attribute(static_map) -> dict[int, dict[str, Any]]:
     """Carpets from map field 2.26 in map grid coordinates, keyed by carpet id.
 
     ``x0``..``y1`` is the bounding box, the same frame as ``rooms``; ``option`` is
-    the carpet's own clean option (1 drive over, 2 boost, 3 ignore, 4 avoid).
+    the carpet's own clean option (1 cross without cleaning, 2 clean, 3 ignore, 4 avoid).
     """
     out: dict[int, dict[str, Any]] = {}
     for carpet in getattr(static_map, "carpets", None) or []:

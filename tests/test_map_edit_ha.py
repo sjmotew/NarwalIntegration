@@ -114,7 +114,7 @@ class TestCarpetSelect:
         return select
 
     def test_options(self) -> None:
-        assert list(CARPET_OPTIONS) == ["drive_over", "boost_suction", "ignore", "avoid"]
+        assert list(CARPET_OPTIONS) == ["cross", "clean", "ignore", "avoid"]
         assert CARPET_OPTIONS["avoid"] == CarpetCleanOption.AVOID == 4
 
     async def test_select_writes_and_reads_back(self) -> None:

@@ -6,7 +6,7 @@ it afterwards. The protocol is in [PROTOCOL.md §8.1–8.2](PROTOCOL.md#81-map-e
 
 | What | Where |
 |---|---|
-| How the robot treats carpets, all of them | **Carpet handling** select (drive over, boost suction, ignore, avoid) |
+| How the robot treats carpets, all of them | **Carpet handling** select (cross without cleaning, clean, ignore, avoid) |
 | One carpet's own option | `narwal.set_carpet_option` |
 | Add or replace a forbidden zone | `narwal.set_forbidden_zone` (returns `zone_id`) |
 | Remove a forbidden zone | `narwal.delete_forbidden_zone` |
@@ -55,8 +55,10 @@ sequence:
     data: {option: "{{ before }}"}
 ```
 
-The select applies to every carpet unless per-carpet handling is switched on in the Narwal
-app. Then each carpet's own option wins, and `narwal.set_carpet_option` sets those.
+The select is the robot-wide setting. To leave one carpet out and keep the others, set that
+carpet alone with `narwal.set_carpet_option` (option `cross`: the robot lifts the mop and
+crosses it without cleaning) and set its previous option back afterwards. The app's map editor
+sends the same edit.
 
 ## A forbidden zone for one clean
 
