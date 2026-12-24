@@ -177,7 +177,7 @@ def test_handle_update_replaces_pending_render_when_state_returns_to_cache() -> 
     camera = _camera(state)
     cached_key = (
         (0, 123, 0, 0, 100, 100),
-        (True, False, False),
+        (True, False, False, False),
         (0, 1.0),
         4.0,
         6.0,

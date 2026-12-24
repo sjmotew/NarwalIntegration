@@ -231,6 +231,9 @@
       },
       "room_selected": {
         "name": "{room_name} ausgewählt"
+      },
+      "map_app_style": {
+        "name": "App-Farben"
       }
     },
     "camera": {

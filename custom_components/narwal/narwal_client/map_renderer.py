@@ -108,6 +108,25 @@ COLOR_UNASSIGNED_FLOOR = (200, 200, 200)  # floor not assigned to a room
 COLOR_UNASSIGNED_OBSTACLE = (80, 80, 80)  # obstacle not in a room
 COLOR_FALLBACK = (180, 180, 180)     # unknown room ID
 MAP_RENDER_SCALE = 3
+
+# "App" map style: the pastel palette, navy walls and hatched blocked floor of the
+# Narwal app. Room ids index the palette as in ROOM_COLORS.
+APP_ROOM_COLORS: list[tuple[int, int, int]] = [
+    (178, 216, 242),  # 1 - light blue
+    (210, 202, 242),  # 2 - lavender
+    (188, 232, 226),  # 3 - mint
+    (168, 180, 236),  # 4 - periwinkle
+    (236, 210, 238),  # 5 - pink lilac
+    (250, 228, 204),  # 6 - apricot
+    (200, 226, 196),  # 7 - sage
+    (244, 238, 196),  # 8 - cream
+    (196, 214, 250),  # 9 - sky
+    (226, 196, 226),  # 10 - mauve
+]
+APP_WALL_COLOR = (52, 62, 112)
+APP_UNASSIGNED_FLOOR = (222, 226, 242)
+APP_FURNITURE_OUTLINE = (150, 160, 205)
+APP_CARPET_DOT = (84, 96, 160)
 ROOM_LABEL_FONT_SCALE = 10
 OBSTACLE_LABEL_FONT_SCALE = 6
 _MIN_HOLE_AREA = 3.5
@@ -870,6 +889,80 @@ def _draw_robot(
     draw.polygon(notch, fill=(255, 255, 255, 235))
 
 
+
+def _app_style_colors(
+    pixels: list[int], width: int, height: int
+) -> list[tuple[int, int, int, int]]:
+    """Return one RGBA per map cell in the app style.
+
+    Cells that touch the outside or another room become walls; blocked cells
+    (pixel type 0x10) inside a room are hatched like the app draws them.
+    """
+    out: list[tuple[int, int, int, int]] = [COLOR_UNKNOWN] * (width * height)
+    for i, val in enumerate(pixels):
+        if val == 0:
+            continue
+        x = i % width
+        y = i // width
+        if val == 0x20:
+            out[i] = _opaque(APP_UNASSIGNED_FLOOR)
+            continue
+        if val == 0x28:
+            # Unassigned obstacle cells form the outer walls on a Flow 2 map.
+            out[i] = _opaque(APP_WALL_COLOR)
+            continue
+        room_id = val >> 8
+        border = False
+        for nx, ny in ((x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)):
+            if not (0 <= nx < width and 0 <= ny < height):
+                border = True
+                break
+            other = pixels[ny * width + nx]
+            if other == 0 or (other not in (0x20, 0x28) and other >> 8 != room_id):
+                border = True
+                break
+        if border:
+            out[i] = _opaque(APP_WALL_COLOR)
+            continue
+        base = (
+            APP_ROOM_COLORS[(room_id - 1) % len(APP_ROOM_COLORS)]
+            if room_id >= 1
+            else COLOR_FALLBACK
+        )
+        if val & 0x10:
+            # Blocked floor: lighter tint with a diagonal hatch.
+            light = tuple(min(255, c + (255 - c) // 2) for c in base)
+            out[i] = _opaque(_darken(base, 30) if (x + y) % 4 == 0 else light)
+        else:
+            out[i] = _opaque(base)
+    return out
+
+
+def _draw_app_carpets(draw, carpets, origin_x: int, origin_y: int,
+                      height: int, scale: int, img) -> None:
+    """Dot each carpet's outline area, as the app marks carpets."""
+    for carpet in carpets or []:
+        points = [
+            (
+                _scaled_coord(x - origin_x, scale, img.width),
+                _scaled_coord(height - 1 - (y - origin_y), scale, img.height),
+            )
+            for x, y in carpet.polygon
+        ]
+        if len(points) < 2:
+            continue
+        xs = [p[0] for p in points]
+        ys = [p[1] for p in points]
+        step = max(4, 2 * scale)
+        radius = max(1, scale // 3)
+        for px_ in range(min(xs), max(xs) + 1, step):
+            for py_ in range(min(ys), max(ys) + 1, step):
+                draw.ellipse(
+                    [px_ - radius, py_ - radius, px_ + radius, py_ + radius],
+                    fill=APP_CARPET_DOT,
+                )
+
+
 def render_map_png(
     decompressed: bytes,
     width: int,
@@ -1052,6 +1145,8 @@ def render_base_map(
     show_obstacle_labels: bool = True,
     show_room_labels: bool = True,
     show_dock: bool = True,
+    app_style: bool = False,
+    carpets: list | None = None,
 ) -> Image.Image | None:
     """Render the static floor plan as a PIL Image (no robot overlay).
 
@@ -1086,6 +1181,7 @@ def render_base_map(
 
     img = Image.new("RGBA", (width, height), COLOR_UNKNOWN)
     px = img.load()
+    app_colors = _app_style_colors(pixels, width, height) if app_style else None
 
     room_sum_x: dict[int, int] = {}
     room_sum_y: dict[int, int] = {}
@@ -1096,6 +1192,19 @@ def render_base_map(
         y = i // width
 
         if val == 0:
+            continue
+        if app_colors is not None:
+            px[x, y] = app_colors[i]
+            room_id = val >> 8
+            if (
+                room_names
+                and val not in (0x20, 0x28)
+                and room_id in room_names
+                and not (val & 0x10)
+            ):
+                room_sum_x[room_id] = room_sum_x.get(room_id, 0) + x
+                room_sum_y[room_id] = room_sum_y.get(room_id, 0) + y
+                room_count[room_id] = room_count.get(room_id, 0) + 1
             continue
         elif val == 0x20:
             px[x, y] = _opaque(COLOR_UNASSIGNED_FLOOR)
@@ -1130,6 +1239,9 @@ def render_base_map(
         )
     draw = ImageDraw.Draw(img)
 
+    if app_style and carpets:
+        _draw_app_carpets(draw, carpets, origin_x, origin_y, height, scale, img)
+
     if room_names and show_room_labels:
         font = _load_font(ImageFont, ROOM_LABEL_FONT_SCALE * scale)
         for rid, name in room_names.items():
@@ -1163,7 +1275,11 @@ def render_base_map(
             img_y = _scaled_coord(height - 1 - gy, scale, img.height)
             half_w = max(scale, int(obs.width * scale / 2))
             half_h = max(scale, int(obs.height * scale / 2))
-            color = OBSTACLE_COLORS.get(obs.type_id, OBSTACLE_COLOR_DEFAULT)
+            color = (
+                APP_FURNITURE_OUTLINE
+                if app_style
+                else OBSTACLE_COLORS.get(obs.type_id, OBSTACLE_COLOR_DEFAULT)
+            )
             draw.rectangle(
                 [img_x - half_w, img_y - half_h, img_x + half_w, img_y + half_h],
                 outline=color, width=max(1, scale // 2),

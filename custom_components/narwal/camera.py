@@ -15,6 +15,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import NarwalConfigEntry
 from .const import (
+    CONF_MAP_APP_STYLE,
     CONF_SHOW_FURNITURE,
     CONF_SHOW_FURNITURE_LABELS,
     CONF_SHOW_ROOM_LABELS,
@@ -223,10 +224,11 @@ class NarwalMapCamera(NarwalEntity, Camera):
         self._base_map_image = None  # PIL Image or None
         # Placement of the static map the base was rendered from
         self._base_map_placement: tuple[int, ...] = ()
-        self._base_map_options_key: tuple[bool, bool, bool] = (
+        self._base_map_options_key: tuple[bool, bool, bool, bool] = (
             MAP_OPTION_DEFAULTS[CONF_SHOW_ROOM_LABELS],
             MAP_OPTION_DEFAULTS[CONF_SHOW_FURNITURE],
             MAP_OPTION_DEFAULTS[CONF_SHOW_FURNITURE_LABELS],
+            MAP_OPTION_DEFAULTS[CONF_MAP_APP_STYLE],
         )
         self._room_label_points: list[tuple[str, float, float]] = []
         self._cached_rooms: dict[int, dict[str, Any]] = {}
@@ -498,6 +500,7 @@ class NarwalMapCamera(NarwalEntity, Camera):
             self._map_option(CONF_SHOW_ROOM_LABELS),
             self._map_option(CONF_SHOW_FURNITURE),
             self._map_option(CONF_SHOW_FURNITURE_LABELS),
+            self._map_option(CONF_MAP_APP_STYLE),
         )
         view_options_key = (self._map_rotation(), self._map_zoom())
         if display:
@@ -587,6 +590,7 @@ class NarwalMapCamera(NarwalEntity, Camera):
             self._map_option(CONF_SHOW_ROOM_LABELS),
             self._map_option(CONF_SHOW_FURNITURE),
             self._map_option(CONF_SHOW_FURNITURE_LABELS),
+            self._map_option(CONF_MAP_APP_STYLE),
         )
         if (
             self._base_map_image is None
@@ -613,6 +617,8 @@ class NarwalMapCamera(NarwalEntity, Camera):
                 map_options_key[2],
                 False,
                 False,
+                map_options_key[3],
+                getattr(static_map, "carpets", None),
             )
             if base_img:
                 self._base_map_image = base_img
