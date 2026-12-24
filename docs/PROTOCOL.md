@@ -730,7 +730,8 @@ showed three changes, the robot having adjusted two related fields itself:
 
 `78 02` brought back the original reply byte for byte, including 8 and 17. Per carpet it is a
 `CarpetOperation {1: id, 2: 4}` through `map/operation` (operation 0 is the default and is
-left out). That one has not been sent yet.
+left out). On the Flow 2, `... 22 06 32 04 08 04 10 04` set carpet 4 to `AVOID` (map field
+2.26.4 read 4 in the reply), and `10 02` set it back.
 
 ---
 
