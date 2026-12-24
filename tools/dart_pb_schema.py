@@ -6,9 +6,9 @@ its ``BuilderInfo`` with calls such as ``BuilderInfo::a(1, "mapId", ...)``; this
 field number and name that precede every such call.
 
 Usage:
-    python blutter.py <apk>/lib/arm64-v8a out/
-    python tools/dart_pb_schema.py messages out/asm/app_protol > schema.txt
-    python tools/dart_pb_schema.py enums out/objs.txt > enums.txt
+    py blutter.py <apk>/lib/arm64-v8a out/
+    py tools/dart_pb_schema.py messages out/asm/app_protol > schema.txt
+    py tools/dart_pb_schema.py enums out/objs.txt > enums.txt
 
 Output is a plain listing ("message X", "  <n>: <name>  [<builder call> <type>]"), meant for
 reading, not for compiling. Field types are those of the Dart builder call (a = scalar,

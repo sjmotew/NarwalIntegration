@@ -706,33 +706,45 @@ robot drives on that carpet during a clean.
 
 **The global carpet setting lives in the config, not the map.** `config/set`
 (`SetConfig.Request`) takes it as a single field, the same way `speechControlEnabled` is set in
-[SEND-COMMAND.md](SEND-COMMAND.md):
+[SEND-COMMAND.md](SEND-COMMAND.md). `config/get` answers with `GetConfig.Response.Config` under
+field 2, and **the two messages are numbered differently**. Both columns below are read from
+the app schema:
 
-| Field | Meaning |
-|---|---|
-| 9 | `cleanCarpetEnabled` |
-| 15 | **`carpetCleanOption`** — the robot-wide carpet behaviour |
-| 16 | `carpetCleanCustomEnabled` — when set, each carpet's own option (2.26.4) wins |
-| 17 | `addCarpetCleanOption` — option for newly detected carpets |
-| 45 | `carpetCleanPriorityOption` — 1 default, 2 carpets first |
-| 46 | `carpetDeepCleanOption` — 1 off, 2 on |
-| 50 | `carpetOptionAdapatStrategy` (sic) — 1 off, 2 smart |
-| 51 | `carpetCleanSidebrushOption` — 1 off (`..._DISBALED` in the app), 2 on |
-| 52 | `addCarpetDeepCleanOption` |
+| Setting | `config/set` | `config/get` (2.x) | Values |
+|---|---|---|---|
+| `cleanCarpetEnabled` | 9 | 8 | bool |
+| `carpetCleanOption` — robot-wide carpet behaviour | 15 | 15 | `CarpetCleanOption` |
+| `carpetCleanCustomEnabled` — each carpet's own option wins | 16 | 16 | bool |
+| `addCarpetCleanOption` — option for newly detected carpets | 17 | 17 | `CarpetCleanOption` |
+| `carpetCleanPriorityOption` | 45 | 46 | 1 default, 2 carpets first |
+| `carpetDeepCleanOption` | 46 | 47 | 1 off, 2 on |
+| `carpetOptionAdapatStrategy` (sic) | 50 | 52 | 1 off, 2 smart |
+| `carpetCleanSidebrushOption` | 51 | 53 | 1 off (`..._DISBALED` in the app), 2 on |
+| `addCarpetDeepCleanOption` | 52 | 54 | 1 off, 2 on |
 
-`config/get` (`GetConfig.Response.Config`, under field 2) uses the same numbers up to 17 and is
-shifted by one from 44 on: priority is **46**, deep clean **47**, adapt strategy **52**, side
-brush **53**, new-carpet deep clean **54**. Field 45 there is a date string. The Flow 2 above
-answers `8: 1, 15: 2, 17: 2, 46: 2, 47: 2, 51: 2`: carpet cleaning on, clean carpets, carpets
-first, deep clean on, side brush on.
+In `config/get`, 45 is `buildDateTime` (a string) and 51 is `stationLightCtrlType`. Neither is a
+carpet field. The Flow 2 above answers `8: 1, 15: 2, 17: 2, 46: 2, 47: 2`: carpet cleaning on,
+clean carpets, the same for new carpets, carpets first, deep clean on. 16 is absent there, so
+per-carpet mode is off.
 
-So "skip carpets for this clean" ([#193](https://github.com/sjmotew/NarwalIntegration/issues/193))
-is `config/set` `78 04` (field 15 = `AVOID`) before the start and the previous value afterwards,
-while 16 stays unset. On the Flow 2 `78 04` was answered `08 01`. Afterwards `config/get`
-showed three changes, the robot having adjusted two related fields itself:
+"Skip carpets for this clean" ([#193](https://github.com/sjmotew/NarwalIntegration/issues/193))
+can be done in two ways:
+
+- **One carpet:** `CarpetOperation {1: id, 2: option}` through `map/operation`, the app map
+  editor's per-carpet setting (see below). Read the carpet's current option from map field
+  2.26.4 first and set it back afterwards. This leaves the other carpets and the config
+  alone.
+- **All carpets:** `config/set` `78 04` (field 15 = `AVOID`) before the start and the previous
+  value afterwards. Read `config/get` field 16 first. The field-15 route assumes 16 is off,
+  as on the Flow 2 above. If 16 is set, each carpet's own option is expected to win; that case
+  has not been tested. Then set the carpets one by one, or save 16, clear it with `config/set`
+  field 16 and restore it afterwards.
+
+On the Flow 2, `78 04` was answered `08 01`. Afterwards `config/get` showed three changes; the
+robot had adjusted two related fields itself (`config/get` numbering):
 - 15: 2 → 4
 - 17 (option for new carpets): 2 → 4
-- 8 (carpet cleaning on): 1 → unset
+- 8 (carpet cleaning on; `config/set` field 9): 1 → unset
 
 `78 02` brought back the original reply byte for byte, including 8 and 17. Per carpet it is a
 `CarpetOperation {1: id, 2: 4}` through `map/operation` (operation 0 is the default and is
