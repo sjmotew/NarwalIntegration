@@ -94,6 +94,11 @@ def install() -> None:
 
     ha_util = _mod("homeassistant.util", ha)
     ha_util.slugify = lambda value: str(value).lower().replace(" ", "_")  # type: ignore[attr-defined]
+    ha_util_dt = _mod("homeassistant.util.dt", ha_util)
+    from datetime import UTC as _UTC
+    from datetime import datetime as _datetime
+
+    ha_util_dt.utcnow = lambda: _datetime.now(_UTC)  # type: ignore[attr-defined]
 
     # homeassistant.exceptions
     ha_exc = _mod("homeassistant.exceptions", ha)
@@ -494,6 +499,7 @@ def install() -> None:
         BATTERY = "battery"
         DURATION = "duration"
         ENUM = "enum"
+        TIMESTAMP = "timestamp"
 
     class _SensorStateClass:
         MEASUREMENT = "measurement"

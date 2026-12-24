@@ -18,6 +18,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from . import NarwalConfigEntry
 from .const import CONF_PRODUCT_KEY, TASK_RESULT_OPTIONS, product_keys_for_model
 from .coordinator import NarwalCoordinator
+from .drying_sensors import MOP_DRYING_SCAN_INTERVAL, drying_sensors
 from .entity import NarwalDockEntity, NarwalEntity
 from .narwal_client import NarwalState
 
@@ -130,6 +131,10 @@ SENSOR_DESCRIPTIONS: tuple[NarwalSensorEntityDescription, ...] = (
 )
 
 
+# Only the mop-drying sensor polls; the others are pushed by the coordinator.
+SCAN_INTERVAL = MOP_DRYING_SCAN_INTERVAL
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: NarwalConfigEntry,
@@ -150,6 +155,7 @@ async def async_setup_entry(
         )
     ]
     entities.append(NarwalChargingStateSensor(coordinator))
+    entities.extend(drying_sensors(coordinator))
     async_add_entities(entities)
 
 

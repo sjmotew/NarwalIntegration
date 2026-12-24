@@ -46,6 +46,7 @@ from .const import (
     TOPIC_CMD_GET_CURRENT_TASK,
     TOPIC_CMD_GET_DEBUG_IMAGE,
     TOPIC_CMD_GET_DEVICE_INFO,
+    TOPIC_CMD_GET_DRY_MOP_REMAIN_TIME,
     TOPIC_CMD_GET_FEATURE_LIST,
     TOPIC_CMD_GET_MAP,
     TOPIC_CMD_NOTIFY_APP_EVENT,
@@ -2322,6 +2323,23 @@ class NarwalClient:
         map_data = await self.fetch_map()
         self.state.map_data = map_data
         return map_data
+
+    async def get_dry_mop_remain_time(self) -> int | None:
+        """Return the seconds of mop drying left, or 0 when the mop is not drying.
+
+        ``supply/get_dry_mop_remain_time`` answers ``{2: seconds}`` (the app's
+        ``GetDryMopRemainTime.Response.remainTime``). It also covers the automatic
+        drying after a mopping clean, which the drying timers in
+        ``status/working_status`` do not report on a Flow 2. ``None`` when the robot
+        refuses or answers without the field.
+        """
+        resp = await self.send_command(TOPIC_CMD_GET_DRY_MOP_REMAIN_TIME, timeout=8.0)
+        if resp.result_code not in (0, 1):
+            return None
+        value = resp.data.get("2", 0)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            return None
+        return value
 
     async def get_all_maps(self) -> CommandResponse:
         """Download all saved/reduced maps."""
