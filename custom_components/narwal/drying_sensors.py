@@ -9,6 +9,7 @@ asked from the robot with ``supply/get_dry_mop_remain_time``, as the app does.
 from __future__ import annotations
 
 import logging
+import time
 from datetime import datetime, timedelta
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
@@ -58,7 +59,13 @@ class NarwalDockTimerEndSensor(NarwalDockEntity, SensorEntity):
     def native_value(self) -> datetime | None:
         state = self.coordinator.data
         timer = state.dock_task_timer(self._task) if state is not None else None
-        self._end = _end_time(timer.remaining if timer else None, self._end)
+        remaining = None
+        if timer is not None:
+            # ``remaining`` is the countdown of the last packet; take off the time
+            # since it arrived, or the end moves later whenever packets pause.
+            age = max(0.0, time.monotonic() - timer.observed_at)
+            remaining = max(0, int(timer.remaining - age))
+        self._end = _end_time(remaining, self._end)
         return self._end
 
 
@@ -68,13 +75,17 @@ class NarwalMopDryingEndSensor(NarwalDockEntity, SensorEntity):
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_translation_key = "dry_mop_end"
     _attr_icon = "mdi:fan-clock"
-    _attr_should_poll = True
 
     def __init__(self, coordinator: NarwalCoordinator) -> None:
         super().__init__(coordinator)
         device_id = coordinator.config_entry.data["device_id"]
         self._attr_unique_id = f"{device_id}_dry_mop_end"
         self._end: datetime | None = None
+
+    @property
+    def should_poll(self) -> bool:
+        """Poll: the mop drying is not pushed. CoordinatorEntity returns False."""
+        return True
 
     @property
     def native_value(self) -> datetime | None:

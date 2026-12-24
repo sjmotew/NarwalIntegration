@@ -33,7 +33,7 @@ def _coordinator() -> MagicMock:
 
 def test_dock_timer_sensor_reads_the_task_timer() -> None:
     coordinator = _coordinator()
-    timer = MagicMock(remaining=1800)
+    timer = MagicMock(remaining=1800, observed_at=ds.time.monotonic())
     coordinator.data.dock_task_timer.return_value = timer
     sensor = ds.NarwalDockTimerEndSensor(coordinator, "dry_dust_bin", "mdi:x")
     assert sensor.native_value is not None
@@ -70,3 +70,23 @@ async def test_client_reads_remain_time(reply, expected) -> None:
     client.send_command = AsyncMock(return_value=reply)
     assert await client.get_dry_mop_remain_time() == expected
     assert client.send_command.await_args.args[0] == "supply/get_dry_mop_remain_time"
+
+
+def test_mop_sensor_is_polled() -> None:
+    """CoordinatorEntity.should_poll is False; the mop sensor must override it."""
+    assert ds.NarwalMopDryingEndSensor.should_poll.fget(MagicMock()) is True
+    assert "should_poll" in ds.NarwalMopDryingEndSensor.__dict__
+
+
+def test_timer_end_does_not_drift_while_packets_pause(monkeypatch) -> None:
+    coordinator = _coordinator()
+    timer = MagicMock(remaining=1800, observed_at=1000.0)
+    coordinator.data.dock_task_timer.return_value = timer
+    sensor = ds.NarwalDockTimerEndSensor(coordinator, "dry_dock_bag", "mdi:x")
+    monkeypatch.setattr(ds.time, "monotonic", lambda: 1000.0)
+    first = sensor.native_value
+    # Ten minutes without a new packet: same remaining, but the end must not move.
+    monkeypatch.setattr(ds.time, "monotonic", lambda: 1600.0)
+    real_now = ds.dt_util.utcnow
+    monkeypatch.setattr(ds.dt_util, "utcnow", lambda: real_now() + timedelta(minutes=10))
+    assert sensor.native_value == first
