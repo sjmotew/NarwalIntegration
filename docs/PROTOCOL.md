@@ -575,9 +575,9 @@ are centimetres. Mixing them silently puts the robot in the wrong room on a rend
 Read from the Android app 2.13.90 (`com.narwal.pita_global`, Flutter AOT, Dart 3.9.2). The
 field numbers come from the protobuf `BuilderInfo` calls in the compiled Dart code
 (`tools/dart_pb_schema.py` turns a [blutter](https://github.com/worawit/blutter) dump into the
-list below). Reads were checked against a Flow 2 (`iSuVlI1If2`, fw `v01.10.31.07`): `map/get_map`
-and `config/get` decode exactly as listed. **The writes in this section have not been sent from
-Home Assistant yet**; treat the request layout as a strong lead, not as verified.
+list below). Checked on a Flow 2 (`iSuVlI1If2`, fw `v01.10.31.07`), docked, over the local
+socket: `map/get_map`, `map/get_editable_map` and `config/get` decode as listed, and a forbidden
+zone was added and deleted again with the requests below.
 
 `map/operation` carries a list of edits for one map:
 
@@ -591,8 +591,36 @@ MapOperation.Request {
   6: enableFloorPlanData (bool)
   7: mapRequestFormat  // 0 compressed grid, 1 contour
 }
-MapOperation.Response { 1: result (ServiceResult), 2: map (StaticMapPayload), 3: unifiedErrorCode }
+MapOperation.Response {
+  1: result            // 1 success, 2 refused
+  2: map               // the whole map after the edit (StaticMapPayload, as in get_map)
+  3: editVersion       // current edit version, also when refused
+  4: errorCode         // 1 UNMATCHED_EDIT_VERSION, 9 INVALID_ADD_FORBIDDEN_REGION, 14 OUT_OF_MAP_BORDER, ...
+  5: unifiedErrorCode
+}
 ```
+
+**Take the edit version from `map/get_editable_map`, not from `get_map`.** The robot checks
+field 3 against its own counter. On the Flow 2, `get_map` field 2.33 said 110 while the robot
+expected 122, and the first request was refused with `{1: 2, 3: 122, 4: 1}`. The app reads it
+the same way: `map/get_editable_map` with `{1: mapId}` answers `{1: 1, 2: map, 3: editVersion,
+4: {1: maxRoomNums}}`. It answers `08 02` (refused) to an empty body. Each accepted edit raises
+the version by one (122 → 123 → 124 here).
+
+Example, adding forbidden zone 3 (vacuum and mop) as a rectangle from world (-7, -47) to
+(29, -6) on map 1, map version 188, edit version 122:
+
+```
+08 01 10 bc 01 18 7a 22 3a 22 38 08 01 12 34
+  0a 0a 0d 0000e0c0 15 0000c0c0     (-7, -6)
+  0a 0a 0d 0000e841 15 0000c0c0     (29, -6)
+  0a 0a 0d 0000e841 15 00003cc2     (29, -47)
+  0a 0a 0d 0000e0c0 15 00003cc2     (-7, -47)
+  10 03 18 03                       type 3, id 3
+```
+
+The reply was `{1: 1, 3: 123}` with the zone in map field 2.9. Deleting it is
+`... 22 08 22 06 08 02 12 02 18 03` (operation 2, `ForbiddenArea {3: 3}`) with edit version 123.
 
 `MapOperationPayload` is a oneof:
 
@@ -694,8 +722,15 @@ first, deep clean on, side brush on.
 
 So "skip carpets for this clean" ([#193](https://github.com/sjmotew/NarwalIntegration/issues/193))
 is `config/set` `78 04` (field 15 = `AVOID`) before the start and the previous value afterwards,
-while 16 stays unset. Per carpet it is a `CarpetOperation {1: id, 2: 4, 3: 0}` through
-`map/operation`.
+while 16 stays unset. On the Flow 2 `78 04` was answered `08 01`. Afterwards `config/get`
+showed three changes, the robot having adjusted two related fields itself:
+- 15: 2 → 4
+- 17 (option for new carpets): 2 → 4
+- 8 (carpet cleaning on): 1 → unset
+
+`78 02` brought back the original reply byte for byte, including 8 and 17. Per carpet it is a
+`CarpetOperation {1: id, 2: 4}` through `map/operation` (operation 0 is the default and is
+left out). That one has not been sent yet.
 
 ---
 
