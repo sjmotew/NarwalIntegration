@@ -127,6 +127,7 @@ APP_WALL_COLOR = (52, 62, 112)
 APP_UNASSIGNED_FLOOR = (222, 226, 242)
 APP_FURNITURE_OUTLINE = (150, 160, 205)
 APP_CARPET_DOT = (84, 96, 160)
+APP_LABEL_COLOR = (36, 46, 96)
 ROOM_LABEL_FONT_SCALE = 10
 OBSTACLE_LABEL_FONT_SCALE = 6
 _MIN_HOLE_AREA = 3.5
@@ -149,7 +150,13 @@ def _load_font(image_font: object, size: int):
             return image_font.truetype(path, size)
         except OSError:
             continue
-    return image_font.load_default()
+    # No system font (the Home Assistant container ships none): Pillow >= 10.1 has a
+    # scalable built-in font. Older Pillow only has the ~11 px bitmap font, which
+    # ignores the size and made labels unreadably small.
+    try:
+        return image_font.load_default(size)
+    except TypeError:
+        return image_font.load_default()
 
 
 def _grid_to_pixel(value: float, scale: float) -> float:
@@ -172,14 +179,30 @@ def _draw_label(
     fill: tuple[int, int, int] = (255, 255, 255),
     stroke_fill: tuple[int, int, int] = (20, 20, 20),
     padding: int = 4,
+    app_style: bool = False,
 ) -> None:
-    """Draw a readable centred map label."""
+    """Draw a readable centred map label.
+
+    The app style draws navy text with a white halo and no backdrop.
+    """
     cx, cy = xy
     bbox = font.getbbox(text)
     tw = bbox[2] - bbox[0]
     th = bbox[3] - bbox[1]
-    tx = cx - tw // 2
-    ty = cy - th // 2
+    tx = cx - tw // 2 - bbox[0]
+    ty = cy - th // 2 - bbox[1]
+    if app_style:
+        draw.text(
+            (tx, ty),
+            text,
+            fill=APP_LABEL_COLOR,
+            font=font,
+            stroke_width=max(2, padding // 2 + 1),
+            stroke_fill=(255, 255, 255),
+        )
+        return
+    tx += bbox[0]
+    ty += bbox[1]
     bg = [
         tx - padding,
         ty - padding,
@@ -1237,6 +1260,7 @@ def render_base_map(
             (width * scale, height * scale),
             getattr(Image, "Resampling", Image).NEAREST,
         )
+    img.info["narwal_app_style"] = app_style
     draw = ImageDraw.Draw(img)
 
     if app_style and carpets:
@@ -1261,6 +1285,7 @@ def render_base_map(
                 name,
                 font=font,
                 padding=max(3, scale),
+                app_style=app_style,
             )
 
     # Draw obstacle/furniture annotations (static data from get_map field 2.32)
@@ -1295,6 +1320,7 @@ def render_base_map(
                     fill=color,
                     font=obs_font,
                     padding=max(2, scale),
+                    app_style=app_style,
                 )
 
     if (
@@ -1349,6 +1375,7 @@ def render_overlay(
     Returns:
         PNG bytes of the composited image.
     """
+    app_style = bool(getattr(base_img, "info", {}).get("narwal_app_style"))
     from PIL import ImageDraw, ImageFont
 
     img = base_img.copy()
@@ -1397,14 +1424,20 @@ def render_overlay(
             previous_point = point
 
     if room_labels:
-        font = _load_font(ImageFont, ROOM_LABEL_FONT_SCALE * int(round(scale)))
+        size = ROOM_LABEL_FONT_SCALE * int(round(scale))
+        if app_style:
+            size = int(size * 0.8)
+        font = _load_font(ImageFont, size)
         for label, grid_x, grid_y in room_labels:
             point = final_point(grid_x, grid_y)
             if point is None:
                 continue
             x, y = point
             if -80 <= x <= img.width + 80 and -80 <= y <= img.height + 80:
-                _draw_label(draw, (x, y), label, font, padding=max(4, int(scale)))
+                _draw_label(
+                    draw, (x, y), label, font, padding=max(4, int(scale)),
+                    app_style=app_style,
+                )
 
     if dock_x is not None and dock_y is not None:
         point = final_point(dock_x, dock_y)

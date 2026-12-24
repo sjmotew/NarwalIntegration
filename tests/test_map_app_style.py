@@ -37,3 +37,15 @@ def test_outside_stays_transparent_and_unassigned_obstacle_is_wall() -> None:
     colors = _app_style_colors([0, 0x28, 0x20], 3, 1)
     assert colors[0][3] == 0
     assert colors[1][:3] == APP_WALL_COLOR
+
+
+def test_labels_stay_readable_without_system_fonts(monkeypatch) -> None:
+    """The Home Assistant container has no TTF fonts; the fallback must honour the size."""
+    from PIL import ImageFont
+
+    import narwal_client.map_renderer as renderer
+
+    monkeypatch.setattr(renderer, "FONT_PATHS", ())
+    font = renderer._load_font(ImageFont, 30)
+    bbox = font.getbbox("Kitchen")
+    assert bbox[3] - bbox[1] >= 15
