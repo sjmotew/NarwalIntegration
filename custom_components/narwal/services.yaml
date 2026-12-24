@@ -159,7 +159,7 @@ clean_zone:
   fields:
     zones:
       name: Rectangles
-      description: List of [x1, y1, x2, y2] rectangles in robot world grid units.
+      description: "List of [x1, y1, x2, y2] rectangles in robot world grid units. Defensive limits of this integration, not firmware limits: 1 to 8 rectangles, coordinates within ±32767, each rectangle needs an interior, at most 4096 coverage points in total, and an encoded task of at most 60000 bytes."
       required: true
       selector:
         object:
