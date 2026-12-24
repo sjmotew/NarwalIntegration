@@ -91,7 +91,7 @@ class TestRegistration:
 
         await module.async_setup_entry(MagicMock(), entry, MagicMock())
 
-        platform.async_register_entity_service.assert_called_once_with(
+        platform.async_register_entity_service.assert_any_call(
             "get_topic_response",
             module.GET_TOPIC_RESPONSE_SCHEMA,
             "async_get_topic_response",
@@ -536,6 +536,9 @@ class TestTopicClassification:
             "TOPIC_CMD_GET_CURRENT_TASK",
             "TOPIC_CMD_GET_MAP",
             "TOPIC_CMD_GET_ALL_MAPS",
+            "TOPIC_CMD_MAP_OPERATION",
+            "TOPIC_CMD_GET_CONFIG",
+            "TOPIC_CMD_SET_CONFIG",
             "TOPIC_CMD_TAKE_PICTURE",
             "TOPIC_CMD_SET_LED",
             "TOPIC_CMD_GET_DEBUG_IMAGE",

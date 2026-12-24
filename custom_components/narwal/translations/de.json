@@ -183,6 +183,15 @@
       },
       "room_passes": {
         "name": "{room_name} Durchgänge"
+      },
+      "carpet_handling": {
+        "name": "Teppichbehandlung",
+        "state": {
+          "drive_over": "Überfahren",
+          "boost_suction": "Saugkraft erhöhen",
+          "ignore": "Ignorieren",
+          "avoid": "Vermeiden"
+        }
       }
     },
     "number": {
@@ -275,6 +284,21 @@
         "standard": "Standard",
         "meticulous": "Gründlich"
       }
+    },
+    "forbidden_zone_blocks": {
+      "options": {
+        "vacuum": "Saugen",
+        "mop": "Wischen",
+        "vacuum_and_mop": "Saugen und Wischen"
+      }
+    },
+    "carpet_option": {
+      "options": {
+        "drive_over": "Überfahren",
+        "boost_suction": "Saugkraft erhöhen",
+        "ignore": "Ignorieren",
+        "avoid": "Vermeiden"
+      }
     }
   },
   "services": {
@@ -321,6 +345,47 @@
         "timeout": {
           "name": "Zeitlimit",
           "description": "Sekunden, die auf die Antwort gewartet wird."
+        }
+      }
+    },
+    "set_forbidden_zone": {
+      "name": "Sperrfläche setzen",
+      "description": "Legt eine rechteckige Sperrfläche in der Karte des Roboters an oder ersetzt sie. Sie gilt für jede Reinigung, bis sie gelöscht wird; nach der Reinigung löschen macht sie vorübergehend. Der Roboter darf keinen Auftrag haben. Gibt die Zonen-ID zurück.",
+      "fields": {
+        "zone": {
+          "name": "Zone",
+          "description": "[x1, y1, x2, y2] in Welt-Rasterzellen, den Einheiten von clean_zone. Welt = Kartenraster der Kamera plus Kartenursprung."
+        },
+        "blocks": {
+          "name": "Sperrt",
+          "description": "Was die Fläche fernhält."
+        },
+        "zone_id": {
+          "name": "Zonen-ID",
+          "description": "Ersetzt die Fläche mit dieser ID. Leer lassen für eine neue Fläche."
+        }
+      }
+    },
+    "delete_forbidden_zone": {
+      "name": "Sperrfläche löschen",
+      "description": "Löscht eine Sperrfläche aus der Karte des Roboters. Der Roboter darf keinen Auftrag haben.",
+      "fields": {
+        "zone_id": {
+          "name": "Zonen-ID",
+          "description": "ID aus set_forbidden_zone oder aus dem Attribut forbidden_zones der Kartenkamera."
+        }
+      }
+    },
+    "set_carpet_option": {
+      "name": "Teppich-Option setzen",
+      "description": "Legt fest, wie der Roboter einzelne Teppiche seiner Karte behandelt. Gilt nur, solange in der Narwal-App die Einstellung je Teppich aktiv ist; sonst gilt die Auswahl Teppichbehandlung für alle Teppiche.",
+      "fields": {
+        "option": {
+          "name": "Option"
+        },
+        "carpet_id": {
+          "name": "Teppich-IDs",
+          "description": "IDs aus dem Attribut carpets der Kartenkamera. Leer lassen für alle Teppiche."
         }
       }
     }

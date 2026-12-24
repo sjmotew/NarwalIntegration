@@ -42,16 +42,19 @@ from .const import (
     TOPIC_CMD_FORCE_END,
     TOPIC_CMD_GET_ALL_MAPS,
     TOPIC_CMD_GET_BASE_STATUS,
+    TOPIC_CMD_GET_CONFIG,
     TOPIC_CMD_GET_CONSUMABLE_INFO,
     TOPIC_CMD_GET_CURRENT_TASK,
     TOPIC_CMD_GET_DEBUG_IMAGE,
     TOPIC_CMD_GET_DEVICE_INFO,
     TOPIC_CMD_GET_FEATURE_LIST,
     TOPIC_CMD_GET_MAP,
+    TOPIC_CMD_MAP_OPERATION,
     TOPIC_CMD_NOTIFY_APP_EVENT,
     TOPIC_CMD_PAUSE,
     TOPIC_CMD_RECALL,
     TOPIC_CMD_RESUME,
+    TOPIC_CMD_SET_CONFIG,
     TOPIC_CMD_SET_FAN_LEVEL,
     TOPIC_CMD_SET_LED,
     TOPIC_CMD_SET_MOP_HUMIDITY,
@@ -72,14 +75,19 @@ from .const import (
     WorkMode,
     fan_level_for_live_command,
 )
+from .map_edit import (
+    CarpetCleanOption,
+    build_carpet_option_config,
+    build_map_operation,
+    parse_carpet_clean_option,
+)
 from .models import (
-    dock_fields_report_off_dock,
+    DOCK_DRYING_TASKS,
     DOCK_TASK_DRY_DOCK_BAG,
     DOCK_TASK_DRY_DUST_BIN,
     DOCK_TASK_DRY_MOP,
     DOCK_TASK_EMPTY_DUSTBIN,
     DOCK_TASK_KEYS,
-    DOCK_DRYING_TASKS,
     DOCK_TASK_WASH_MOP,
     CommandResponse,
     DeviceInfo,
@@ -87,6 +95,7 @@ from .models import (
     MapData,
     MapDisplayData,
     NarwalState,
+    dock_fields_report_off_dock,
     feature_values,
 )
 from .protocol import (
@@ -2322,6 +2331,44 @@ class NarwalClient:
         map_data = await self.fetch_map()
         self.state.map_data = map_data
         return map_data
+
+    async def get_carpet_clean_option(self) -> int | None:
+        """Return the robot-wide carpet option (``config/get`` field 2.15).
+
+        ``None`` when the robot answers without it. See ``CarpetCleanOption``.
+        """
+        resp = await self.send_command(TOPIC_CMD_GET_CONFIG, timeout=8.0)
+        return parse_carpet_clean_option(resp.data)
+
+    async def set_carpet_clean_option(
+        self, option: CarpetCleanOption | int
+    ) -> CommandResponse:
+        """Set only the robot-wide carpet option through ``config/set``."""
+        return await self.send_command(
+            TOPIC_CMD_SET_CONFIG, payload=build_carpet_option_config(option), timeout=8.0
+        )
+
+    async def edit_map(self, operations: list[bytes]) -> MapData:
+        """Send ``map/operation`` edits for the held map, then fetch the map again.
+
+        ``operations`` are ``MapOperationPayload`` members from ``map_edit``. The robot
+        must not be on a task: the app edits the map only between cleans. The map is
+        fetched first so the request carries the current map and edit versions.
+
+        Raises:
+            NarwalCommandError: refused, or no map.
+        """
+        async with self._robot_start_lock:
+            if _clean_session_context(self.state):
+                raise NarwalCommandError("The map can only be edited while no task runs")
+            current = await self.fetch_map()
+            payload = build_map_operation(
+                current.map_id, current.map_version, current.edit_version, operations
+            )
+            resp = await self.send_command(TOPIC_CMD_MAP_OPERATION, payload=payload, timeout=15.0)
+            if not resp.accepted:
+                raise NarwalCommandError(f"map/operation failed with code {resp.result_code}")
+            return await self.get_map()
 
     async def get_all_maps(self) -> CommandResponse:
         """Download all saved/reduced maps."""

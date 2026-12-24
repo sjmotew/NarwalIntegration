@@ -45,8 +45,58 @@ _PATH_ATTRIBUTE_TAIL_POINTS = 100
 
 # Map-card attributes change with every frame and are only useful live.
 _MAP_CARD_ATTRIBUTES = frozenset(
-    {"calibration_points", "vacuum_position", "charger", "path", "rooms"}
+    {
+        "calibration_points",
+        "vacuum_position",
+        "charger",
+        "path",
+        "rooms",
+        "carpets",
+        "forbidden_zones",
+    }
 )
+
+
+def _grid_box(points, origin_x: int, origin_y: int) -> dict[str, Any] | None:
+    """Return a world-cell outline as a map-grid box plus outline."""
+    if not points:
+        return None
+    outline = [[round(x - origin_x, 1), round(y - origin_y, 1)] for x, y in points]
+    xs = [p[0] for p in outline]
+    ys = [p[1] for p in outline]
+    return {"x0": min(xs), "y0": min(ys), "x1": max(xs), "y1": max(ys), "outline": outline}
+
+
+def _build_carpets_attribute(static_map) -> dict[int, dict[str, Any]]:
+    """Carpets from map field 2.26 in map grid coordinates, keyed by carpet id.
+
+    ``x0``..``y1`` is the bounding box, the same frame as ``rooms``; ``option`` is
+    the carpet's own clean option (1 drive over, 2 boost, 3 ignore, 4 avoid).
+    """
+    out: dict[int, dict[str, Any]] = {}
+    for carpet in getattr(static_map, "carpets", None) or []:
+        box = _grid_box(carpet.polygon, static_map.origin_x, static_map.origin_y)
+        if box is None:
+            continue
+        box["option"] = carpet.clean_option
+        box["user_drawn"] = carpet.source == 1
+        out[carpet.carpet_id] = box
+    return out
+
+
+def _build_forbidden_zones_attribute(static_map) -> dict[int, dict[str, Any]]:
+    """Forbidden zones from map field 2.9 in map grid coordinates, keyed by id.
+
+    ``blocks`` is 1 vacuum, 2 mop, 3 both.
+    """
+    out: dict[int, dict[str, Any]] = {}
+    for zone in getattr(static_map, "forbidden_zones", None) or []:
+        box = _grid_box(zone.polygon, static_map.origin_x, static_map.origin_y)
+        if box is None:
+            continue
+        box["blocks"] = zone.zone_type
+        out[zone.zone_id] = box
+    return out
 
 
 def _build_rooms_attribute(static_map) -> dict[int, dict[str, Any]]:
@@ -280,6 +330,10 @@ class NarwalMapCamera(NarwalEntity, Camera):
             }
         if rooms:
             attributes["rooms"] = rooms
+        if carpets := _build_carpets_attribute(static_map):
+            attributes["carpets"] = carpets
+        if zones := _build_forbidden_zones_attribute(static_map):
+            attributes["forbidden_zones"] = zones
         if not display:
             return attributes
 

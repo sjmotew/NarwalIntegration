@@ -1,0 +1,85 @@
+# Carpets and forbidden zones
+
+The robot keeps carpets and forbidden zones in its map and applies them on every clean. Home
+Assistant can read both and change them, so a script can make a change for one clean and undo
+it afterwards. The protocol is in [PROTOCOL.md §8.1–8.2](PROTOCOL.md#81-map-editing-mapoperation).
+
+| What | Where |
+|---|---|
+| How the robot treats carpets, all of them | **Carpet handling** select (drive over, boost suction, ignore, avoid) |
+| One carpet's own option | `narwal.set_carpet_option` |
+| Add or replace a forbidden zone | `narwal.set_forbidden_zone` (returns `zone_id`) |
+| Remove a forbidden zone | `narwal.delete_forbidden_zone` |
+| Carpets and zones on the map | `carpets` and `forbidden_zones` attributes of the map camera |
+
+Map edits are refused while the robot is on a task, as in the app.
+
+## Where carpets and zones are
+
+The map camera lists them by id, in the same map grid coordinates as `rooms` (see
+[MAP-CARD.md](MAP-CARD.md)):
+
+```yaml
+carpets:
+  4: {x0: 63, y0: 48, x1: 90, y1: 87, outline: [[63, 48], ...], option: 2, user_drawn: false}
+forbidden_zones:
+  2: {x0: 31, y0: 91, x1: 36, y1: 105, outline: [...], blocks: 3}
+```
+
+The robot finds carpets itself and keeps their ids, so a template can read a carpet's box
+instead of a hard-coded rectangle: `state_attr('camera.<robot>_map', 'carpets')[4]`.
+
+`narwal.set_forbidden_zone` and `narwal.clean_zone` take **world** grid cells. They are the map
+grid plus the map origin. The origin is in the integration's diagnostics (`map.origin_x`,
+`map.origin_y`).
+
+## Skip carpets for one clean
+
+```yaml
+sequence:
+  - variables:
+      before: "{{ states('select.<robot>_carpet_handling') }}"
+  - action: select.select_option
+    target: {entity_id: select.<robot>_carpet_handling}
+    data: {option: avoid}
+  - action: vacuum.start
+    target: {entity_id: vacuum.<robot>}
+  - wait_for_trigger:
+      - trigger: state
+        entity_id: vacuum.<robot>
+        to: docked
+        for: {minutes: 1}
+    timeout: {hours: 4}
+  - action: select.select_option
+    target: {entity_id: select.<robot>_carpet_handling}
+    data: {option: "{{ before }}"}
+```
+
+The select applies to every carpet unless per-carpet handling is switched on in the Narwal
+app. Then each carpet's own option wins, and `narwal.set_carpet_option` sets those.
+
+## A forbidden zone for one clean
+
+```yaml
+sequence:
+  - action: narwal.set_forbidden_zone
+    target: {entity_id: vacuum.<robot>}
+    data:
+      zone: [-7, -47, 29, -6]   # world cells: under the dining table
+      blocks: vacuum_and_mop
+    response_variable: added
+  - action: vacuum.start
+    target: {entity_id: vacuum.<robot>}
+  - wait_for_trigger:
+      - trigger: state
+        entity_id: vacuum.<robot>
+        to: docked
+        for: {minutes: 1}
+    timeout: {hours: 4}
+  - action: narwal.delete_forbidden_zone
+    target: {entity_id: vacuum.<robot>}
+    data:
+      zone_id: "{{ added['vacuum.<robot>'].zone_id }}"
+```
+
+If the script stops early, the zone stays in the map until it is deleted, here or in the app.

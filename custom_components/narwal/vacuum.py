@@ -53,6 +53,17 @@ from .coordinator import (
 )
 from .dock_tasks import ROBOT_RETURN_COMPATIBLE_DOCK_TASKS, is_clean_session_context
 from .entity import NarwalEntity
+from .map_edit_services import (
+    DELETE_FORBIDDEN_ZONE_SCHEMA,
+    SERVICE_DELETE_FORBIDDEN_ZONE,
+    SERVICE_SET_CARPET_OPTION,
+    SERVICE_SET_FORBIDDEN_ZONE,
+    SET_CARPET_OPTION_SCHEMA,
+    SET_FORBIDDEN_ZONE_SCHEMA,
+    async_delete_forbidden_zone,
+    async_set_carpet_option,
+    async_set_forbidden_zone,
+)
 from .narwal_client import (
     CommandResponse,
     CommandResult,
@@ -337,6 +348,22 @@ async def async_setup_entry(
         GET_TOPIC_RESPONSE_SCHEMA,
         "async_get_topic_response",
         supports_response=SupportsResponse.ONLY,
+    )
+    platform.async_register_entity_service(
+        SERVICE_SET_FORBIDDEN_ZONE,
+        SET_FORBIDDEN_ZONE_SCHEMA,
+        "async_set_forbidden_zone",
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    platform.async_register_entity_service(
+        SERVICE_DELETE_FORBIDDEN_ZONE,
+        DELETE_FORBIDDEN_ZONE_SCHEMA,
+        "async_delete_forbidden_zone",
+    )
+    platform.async_register_entity_service(
+        SERVICE_SET_CARPET_OPTION,
+        SET_CARPET_OPTION_SCHEMA,
+        "async_set_carpet_option",
     )
 
 
@@ -947,6 +974,18 @@ class NarwalVacuum(NarwalEntity, RestoreEntity, StateVacuumEntity):
                 f"{_RAW_TIMEOUT_MIN:g}-{_RAW_TIMEOUT_MAX:g} s"
             )
         return short_topic, payload, seconds
+
+    async def async_set_forbidden_zone(self, **kwargs: Any) -> ServiceResponse:
+        """Create or replace a forbidden zone (``narwal.set_forbidden_zone``)."""
+        return await async_set_forbidden_zone(self, **kwargs)
+
+    async def async_delete_forbidden_zone(self, **kwargs: Any) -> None:
+        """Delete a forbidden zone (``narwal.delete_forbidden_zone``)."""
+        await async_delete_forbidden_zone(self, **kwargs)
+
+    async def async_set_carpet_option(self, **kwargs: Any) -> None:
+        """Set per-carpet clean options (``narwal.set_carpet_option``)."""
+        await async_set_carpet_option(self, **kwargs)
 
     async def _async_send_raw(
         self, action: str, topic: str, payload: bytes, timeout: float
