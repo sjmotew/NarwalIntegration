@@ -151,3 +151,74 @@ def test_next_zone_id() -> None:
     assert next_forbidden_zone_id([]) == 1
     zones = [ForbiddenZoneInfo(2, ()), ForbiddenZoneInfo(7, ())]
     assert next_forbidden_zone_id(zones) == 8
+
+
+class TestClientEditMap:
+    """edit_map: version from get_editable_map, one retry on a stale version."""
+
+    def _client(self, replies):
+        from unittest.mock import AsyncMock
+
+        from narwal_client.client import NarwalClient
+        from narwal_client.models import CommandResponse
+
+        client = NarwalClient("127.0.0.1")
+        sent: list[tuple[str, bytes]] = []
+        queue = list(replies)
+
+        async def send_command(topic, payload=b"", timeout=0.0):
+            sent.append((topic, payload))
+            code, data = queue.pop(0)
+            return CommandResponse(result_code=code, data=data)
+
+        client.send_command = AsyncMock(side_effect=send_command)
+        return client, sent
+
+    async def test_uses_editable_map_version_and_keeps_the_edited_map(self) -> None:
+        edited = dict(FLOW2_MAP_PAYLOAD, **{"33": 123})
+        client, sent = self._client(
+            [
+                (1, {"2": FLOW2_MAP_PAYLOAD}),  # get_map: 2.33 lags at 110
+                (1, {"3": 122}),  # get_editable_map
+                (1, {"2": edited, "3": 123}),  # map/operation
+            ]
+        )
+        result = await client.edit_map([carpet_option_operation(4, 4)])
+        topics = [topic for topic, _ in sent]
+        assert topics == ["map/get_map", "map/get_editable_map", "map/operation"]
+        assert sent[1][1].hex() == "0801"
+        request, _ = blackboxprotobuf.decode_message(sent[2][1])
+        assert (request["1"], request["2"], request["3"]) == (1, 188, 122)
+        assert result.edit_version == 123
+        assert client.state.map_data is result
+
+    async def test_retries_once_with_the_version_the_robot_names(self) -> None:
+        client, sent = self._client(
+            [
+                (1, {"2": FLOW2_MAP_PAYLOAD}),
+                (1, {"3": 110}),
+                (2, {"3": 122, "4": 1}),  # ERROR_CODE_UNMATCHED_EDIT_VERSION
+                (1, {"2": FLOW2_MAP_PAYLOAD, "3": 123}),
+            ]
+        )
+        await client.edit_map([carpet_option_operation(4, 4)])
+        retry, _ = blackboxprotobuf.decode_message(sent[3][1])
+        assert retry["3"] == 122
+
+    async def test_other_refusals_raise(self) -> None:
+        from narwal_client.client import NarwalCommandError
+
+        client, _ = self._client(
+            [(1, {"2": FLOW2_MAP_PAYLOAD}), (1, {"3": 122}), (2, {"3": 122, "4": 9})]
+        )
+        with pytest.raises(NarwalCommandError, match="error 9"):
+            await client.edit_map([carpet_option_operation(4, 4)])
+
+    async def test_refused_while_a_task_runs(self) -> None:
+        from narwal_client.client import NarwalCommandError
+
+        client, sent = self._client([])
+        client.state.assume_robot_clean()
+        with pytest.raises(NarwalCommandError, match="no task"):
+            await client.edit_map([carpet_option_operation(4, 4)])
+        assert sent == []

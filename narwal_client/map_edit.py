@@ -57,6 +57,12 @@ MAP_FIELD_FORBIDDENS = "9"
 MAP_FIELD_CARPETS = "26"
 MAP_FIELD_EDIT_VERSION = "33"
 
+# map/operation and map/get_editable_map reply fields.
+REPLY_FIELD_MAP = "2"
+REPLY_FIELD_EDIT_VERSION = "3"
+REPLY_FIELD_ERROR_CODE = "4"  # MapOperation.Response only
+ERROR_UNMATCHED_EDIT_VERSION = 1
+
 # MapOperationPayload oneof members.
 _OP_FORBIDDEN = "4"
 _OP_CARPET = "6"
@@ -214,6 +220,19 @@ def parse_carpet_clean_option(decoded: dict[str, Any]) -> int | None:
     return _int_or_none(config.get(str(CONFIG_FIELD_CARPET_CLEAN_OPTION)))
 
 
+def parse_edit_version(decoded: dict[str, Any]) -> int | None:
+    """Return the edit version from a ``get_editable_map`` or ``map/operation`` reply.
+
+    ``map/get_map`` field 2.33 can lag behind it; the robot checks edits against this one.
+    """
+    return _int_or_none(decoded.get(REPLY_FIELD_EDIT_VERSION))
+
+
+def is_edit_version_mismatch(decoded: dict[str, Any]) -> bool:
+    """Return True when a ``map/operation`` reply refused a stale edit version."""
+    return decoded.get(REPLY_FIELD_ERROR_CODE) == ERROR_UNMATCHED_EDIT_VERSION
+
+
 def next_forbidden_zone_id(zones: Iterable[ForbiddenZoneInfo]) -> int:
     """Return an id no held zone uses."""
     used = [zone.zone_id for zone in zones]
@@ -262,6 +281,11 @@ def _float_field(field_number: int, value: float) -> bytes:
 
 def _message_field(field_number: int, body: bytes) -> bytes:
     return _key(field_number, 2) + _varint(len(body)) + body
+
+
+def build_get_editable_map(map_id: int) -> bytes:
+    """Return a ``map/get_editable_map`` body; without a map id the robot refuses."""
+    return _int_field(1, map_id)
 
 
 def build_carpet_option_config(option: CarpetCleanOption | int) -> bytes:

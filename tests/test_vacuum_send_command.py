@@ -537,6 +537,7 @@ class TestTopicClassification:
             "TOPIC_CMD_GET_MAP",
             "TOPIC_CMD_GET_ALL_MAPS",
             "TOPIC_CMD_MAP_OPERATION",
+            "TOPIC_CMD_GET_EDITABLE_MAP",
             "TOPIC_CMD_GET_CONFIG",
             "TOPIC_CMD_SET_CONFIG",
             "TOPIC_CMD_TAKE_PICTURE",

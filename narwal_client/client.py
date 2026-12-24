@@ -47,6 +47,7 @@ from .const import (
     TOPIC_CMD_GET_CURRENT_TASK,
     TOPIC_CMD_GET_DEBUG_IMAGE,
     TOPIC_CMD_GET_DEVICE_INFO,
+    TOPIC_CMD_GET_EDITABLE_MAP,
     TOPIC_CMD_GET_FEATURE_LIST,
     TOPIC_CMD_GET_MAP,
     TOPIC_CMD_MAP_OPERATION,
@@ -78,8 +79,11 @@ from .const import (
 from .map_edit import (
     CarpetCleanOption,
     build_carpet_option_config,
+    build_get_editable_map,
     build_map_operation,
+    is_edit_version_mismatch,
     parse_carpet_clean_option,
+    parse_edit_version,
 )
 from .models import (
     DOCK_DRYING_TASKS,
@@ -2348,12 +2352,30 @@ class NarwalClient:
             TOPIC_CMD_SET_CONFIG, payload=build_carpet_option_config(option), timeout=8.0
         )
 
+    async def get_map_edit_version(self, map_id: int) -> int:
+        """Return the edit version the robot checks ``map/operation`` against.
+
+        Read from ``map/get_editable_map``, as the app does. ``map/get_map`` field
+        2.33 can be older (seen 110 there against 122 here on a Flow 2).
+        """
+        resp = await self.send_command(
+            TOPIC_CMD_GET_EDITABLE_MAP, payload=build_get_editable_map(map_id), timeout=15.0
+        )
+        version = parse_edit_version(resp.data) if resp.accepted else None
+        if version is None:
+            raise NarwalCommandError(
+                f"get_editable_map failed with code {resp.result_code}"
+            )
+        return version
+
     async def edit_map(self, operations: list[bytes]) -> MapData:
-        """Send ``map/operation`` edits for the held map, then fetch the map again.
+        """Send ``map/operation`` edits for the active map and return the edited map.
 
         ``operations`` are ``MapOperationPayload`` members from ``map_edit``. The robot
-        must not be on a task: the app edits the map only between cleans. The map is
-        fetched first so the request carries the current map and edit versions.
+        must not be on a task: the app edits the map only between cleans. The edit
+        version comes from ``get_editable_map``; a reply that names a newer one is
+        retried once with it. The reply carries the edited map, which becomes the
+        held map.
 
         Raises:
             NarwalCommandError: refused, or no map.
@@ -2362,13 +2384,28 @@ class NarwalClient:
             if _clean_session_context(self.state):
                 raise NarwalCommandError("The map can only be edited while no task runs")
             current = await self.fetch_map()
-            payload = build_map_operation(
-                current.map_id, current.map_version, current.edit_version, operations
-            )
-            resp = await self.send_command(TOPIC_CMD_MAP_OPERATION, payload=payload, timeout=15.0)
-            if not resp.accepted:
-                raise NarwalCommandError(f"map/operation failed with code {resp.result_code}")
-            return await self.get_map()
+            edit_version = await self.get_map_edit_version(current.map_id)
+            for attempt in range(2):
+                payload = build_map_operation(
+                    current.map_id, current.map_version, edit_version, operations
+                )
+                resp = await self.send_command(
+                    TOPIC_CMD_MAP_OPERATION, payload=payload, timeout=15.0
+                )
+                if resp.accepted:
+                    break
+                newer = parse_edit_version(resp.data)
+                if attempt or not is_edit_version_mismatch(resp.data) or newer is None:
+                    raise NarwalCommandError(
+                        f"map/operation failed with code {resp.result_code}"
+                        f" (error {resp.data.get('4')})"
+                    )
+                edit_version = newer
+            edited = MapData.from_response(resp.data)
+            if not edited.map_id:
+                return await self.get_map()
+            self.state.map_data = edited
+            return edited
 
     async def get_all_maps(self) -> CommandResponse:
         """Download all saved/reduced maps."""
