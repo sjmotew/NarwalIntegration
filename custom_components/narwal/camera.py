@@ -15,6 +15,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import NarwalConfigEntry
 from .const import (
+    CONF_MAP_APP_STYLE,
     CONF_SHOW_FURNITURE,
     CONF_SHOW_FURNITURE_LABELS,
     CONF_SHOW_ROOM_LABELS,
@@ -45,8 +46,58 @@ _PATH_ATTRIBUTE_TAIL_POINTS = 100
 
 # Map-card attributes change with every frame and are only useful live.
 _MAP_CARD_ATTRIBUTES = frozenset(
-    {"calibration_points", "vacuum_position", "charger", "path", "rooms"}
+    {
+        "calibration_points",
+        "vacuum_position",
+        "charger",
+        "path",
+        "rooms",
+        "carpets",
+        "forbidden_zones",
+    }
 )
+
+
+def _grid_box(points, origin_x: int, origin_y: int) -> dict[str, Any] | None:
+    """Return a world-cell outline as a map-grid box plus outline."""
+    if not points:
+        return None
+    outline = [[round(x - origin_x, 1), round(y - origin_y, 1)] for x, y in points]
+    xs = [p[0] for p in outline]
+    ys = [p[1] for p in outline]
+    return {"x0": min(xs), "y0": min(ys), "x1": max(xs), "y1": max(ys), "outline": outline}
+
+
+def _build_carpets_attribute(static_map) -> dict[int, dict[str, Any]]:
+    """Carpets from map field 2.26 in map grid coordinates, keyed by carpet id.
+
+    ``x0``..``y1`` is the bounding box, the same frame as ``rooms``; ``option`` is
+    the carpet's own clean option (1 cross without cleaning, 2 clean, 3 ignore, 4 avoid).
+    """
+    out: dict[int, dict[str, Any]] = {}
+    for carpet in getattr(static_map, "carpets", None) or []:
+        box = _grid_box(carpet.polygon, static_map.origin_x, static_map.origin_y)
+        if box is None:
+            continue
+        box["option"] = carpet.clean_option
+        box["user_drawn"] = carpet.source == 1
+        out[carpet.carpet_id] = box
+    return out
+
+
+def _build_forbidden_zones_attribute(static_map) -> dict[int, dict[str, Any]]:
+    """Forbidden zones from map field 2.9 in map grid coordinates, keyed by id.
+
+    ``blocks`` is 1 vacuum, 2 mop, 3 both.
+    """
+    out: dict[int, dict[str, Any]] = {}
+    for zone in getattr(static_map, "forbidden_zones", None) or []:
+        box = _grid_box(zone.polygon, static_map.origin_x, static_map.origin_y)
+        if box is None:
+            continue
+        box["blocks"] = zone.zone_type
+        out[zone.zone_id] = box
+    return out
 
 
 def _build_rooms_attribute(static_map) -> dict[int, dict[str, Any]]:
@@ -173,10 +224,11 @@ class NarwalMapCamera(NarwalEntity, Camera):
         self._base_map_image = None  # PIL Image or None
         # Placement of the static map the base was rendered from
         self._base_map_placement: tuple[int, ...] = ()
-        self._base_map_options_key: tuple[bool, bool, bool] = (
+        self._base_map_options_key: tuple[bool, bool, bool, bool] = (
             MAP_OPTION_DEFAULTS[CONF_SHOW_ROOM_LABELS],
             MAP_OPTION_DEFAULTS[CONF_SHOW_FURNITURE],
             MAP_OPTION_DEFAULTS[CONF_SHOW_FURNITURE_LABELS],
+            MAP_OPTION_DEFAULTS[CONF_MAP_APP_STYLE],
         )
         self._room_label_points: list[tuple[str, float, float]] = []
         self._cached_rooms: dict[int, dict[str, Any]] = {}
@@ -280,6 +332,10 @@ class NarwalMapCamera(NarwalEntity, Camera):
             }
         if rooms:
             attributes["rooms"] = rooms
+        if carpets := _build_carpets_attribute(static_map):
+            attributes["carpets"] = carpets
+        if zones := _build_forbidden_zones_attribute(static_map):
+            attributes["forbidden_zones"] = zones
         if not display:
             return attributes
 
@@ -439,11 +495,14 @@ class NarwalMapCamera(NarwalEntity, Camera):
             self.async_write_ha_state()
             return
 
-        placement = map_placement(static_map)
+        # The edit version changes with every map edit (carpets, forbidden zones),
+        # which placement alone does not see.
+        placement = (*map_placement(static_map), getattr(static_map, "edit_version", 0))
         map_options_key = (
             self._map_option(CONF_SHOW_ROOM_LABELS),
             self._map_option(CONF_SHOW_FURNITURE),
             self._map_option(CONF_SHOW_FURNITURE_LABELS),
+            self._map_option(CONF_MAP_APP_STYLE),
         )
         view_options_key = (self._map_rotation(), self._map_zoom())
         if display:
@@ -528,11 +587,14 @@ class NarwalMapCamera(NarwalEntity, Camera):
 
         # Rebuild the base map only when the static map changes: a floor switch
         # outside a clean can keep created_at (0 without field 34).
-        placement = map_placement(static_map)
+        # The edit version changes with every map edit (carpets, forbidden zones),
+        # which placement alone does not see.
+        placement = (*map_placement(static_map), getattr(static_map, "edit_version", 0))
         map_options_key = (
             self._map_option(CONF_SHOW_ROOM_LABELS),
             self._map_option(CONF_SHOW_FURNITURE),
             self._map_option(CONF_SHOW_FURNITURE_LABELS),
+            self._map_option(CONF_MAP_APP_STYLE),
         )
         if (
             self._base_map_image is None
@@ -559,6 +621,8 @@ class NarwalMapCamera(NarwalEntity, Camera):
                 map_options_key[2],
                 False,
                 False,
+                map_options_key[3],
+                getattr(static_map, "carpets", None),
             )
             if base_img:
                 self._base_map_image = base_img

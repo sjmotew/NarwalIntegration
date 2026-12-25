@@ -14,6 +14,7 @@ from homeassistant.util import slugify
 
 from . import NarwalConfigEntry
 from .const import (
+    CONF_MAP_APP_STYLE,
     CONF_SHOW_FURNITURE,
     CONF_SHOW_FURNITURE_LABELS,
     CONF_SHOW_ROOM_LABELS,
@@ -77,6 +78,10 @@ MAP_SWITCHES: tuple[NarwalMapSwitchEntityDescription, ...] = (
         key=CONF_SHOW_FURNITURE_LABELS,
         translation_key=CONF_SHOW_FURNITURE_LABELS,
         default=MAP_OPTION_DEFAULTS[CONF_SHOW_FURNITURE_LABELS],
+    ),    NarwalMapSwitchEntityDescription(
+        key=CONF_MAP_APP_STYLE,
+        translation_key=CONF_MAP_APP_STYLE,
+        default=MAP_OPTION_DEFAULTS[CONF_MAP_APP_STYLE],
     ),
 )
 

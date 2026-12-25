@@ -106,11 +106,13 @@ PLATFORMS: list[Platform] = [
 CONF_SHOW_ROOM_LABELS = "show_room_labels"
 CONF_SHOW_FURNITURE = "show_furniture"
 CONF_SHOW_FURNITURE_LABELS = "show_furniture_labels"
+CONF_MAP_APP_STYLE = "map_app_style"
 
 MAP_OPTION_DEFAULTS: dict[str, bool] = {
     CONF_SHOW_ROOM_LABELS: True,
     CONF_SHOW_FURNITURE: False,
     CONF_SHOW_FURNITURE_LABELS: False,
+    CONF_MAP_APP_STYLE: False,
 }
 
 # Map view options read from the config entry's options by camera.py and applied by

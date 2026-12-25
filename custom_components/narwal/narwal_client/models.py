@@ -17,6 +17,7 @@ from .const import (
     CommandResult,
     WorkingStatus,
 )
+from .map_edit import CarpetInfo, ForbiddenZoneInfo, parse_map_edit_state
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -688,6 +689,10 @@ class MapData:
     origin_x: int = 0  # x pixel offset from field 2.6.3
     origin_y: int = 0  # y pixel offset from field 2.6.1
     obstacles: list[ObstacleInfo] = field(default_factory=list)
+    map_version: int = 0  # field 2.2, sent back with map/operation
+    edit_version: int = 0  # field 2.33 (also kept as ``area`` for diagnostics)
+    carpets: list[CarpetInfo] = field(default_factory=list)  # field 2.26
+    forbidden_zones: list[ForbiddenZoneInfo] = field(default_factory=list)  # field 2.9
     raw: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -767,6 +772,8 @@ class MapData:
         if isinstance(field32, dict):
             obstacles = _parse_obstacles(field32)
 
+        edit_state = parse_map_edit_state(payload)
+
         return cls(
             map_id=int(payload.get("1", 0)),
             width=int(payload.get("4", 0)),
@@ -781,6 +788,10 @@ class MapData:
             origin_x=origin_x,
             origin_y=origin_y,
             obstacles=obstacles,
+            map_version=edit_state.map_version,
+            edit_version=edit_state.edit_version,
+            carpets=edit_state.carpets,
+            forbidden_zones=edit_state.forbidden_zones,
             raw=payload,
         )
 

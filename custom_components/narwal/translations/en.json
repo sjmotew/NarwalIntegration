@@ -183,6 +183,15 @@
       },
       "room_passes": {
         "name": "{room_name} passes"
+      },
+      "carpet_handling": {
+        "name": "Carpet handling",
+        "state": {
+          "cross": "Cross without cleaning",
+          "clean": "Clean",
+          "ignore": "Ignore",
+          "avoid": "Avoid"
+        }
       }
     },
     "number": {
@@ -222,6 +231,9 @@
       },
       "room_selected": {
         "name": "{room_name} selected"
+      },
+      "map_app_style": {
+        "name": "App colors"
       }
     },
     "camera": {
@@ -274,6 +286,21 @@
       "options": {
         "standard": "Standard",
         "meticulous": "Meticulous"
+      }
+    },
+    "forbidden_zone_blocks": {
+      "options": {
+        "vacuum": "Vacuum",
+        "mop": "Mop",
+        "vacuum_and_mop": "Vacuum and mop"
+      }
+    },
+    "carpet_option": {
+      "options": {
+        "cross": "Cross without cleaning",
+        "clean": "Clean",
+        "ignore": "Ignore",
+        "avoid": "Avoid"
       }
     }
   },
@@ -329,6 +356,47 @@
         "timeout": {
           "name": "Timeout",
           "description": "Seconds to wait for the reply."
+        }
+      }
+    },
+    "set_forbidden_zone": {
+      "name": "Set forbidden zone",
+      "description": "Create or replace a rectangular forbidden zone in the robot's map. It applies to every clean until deleted; delete it after a clean to make it temporary. Needs a robot that is not on a task. Returns the zone id.",
+      "fields": {
+        "zone": {
+          "name": "Zone",
+          "description": "[x1, y1, x2, y2] in world grid cells, the units of clean_zone. World cells are the camera's map grid plus the map origin."
+        },
+        "blocks": {
+          "name": "Blocks",
+          "description": "What the zone keeps out."
+        },
+        "zone_id": {
+          "name": "Zone ID",
+          "description": "Replace the zone with this id. Leave empty to add a new zone."
+        }
+      }
+    },
+    "delete_forbidden_zone": {
+      "name": "Delete forbidden zone",
+      "description": "Delete one forbidden zone from the robot's map. Needs a robot that is not on a task.",
+      "fields": {
+        "zone_id": {
+          "name": "Zone ID",
+          "description": "Id from set_forbidden_zone or the map camera's forbidden_zones attribute."
+        }
+      }
+    },
+    "set_carpet_option": {
+      "name": "Set carpet option",
+      "description": "Set how the robot treats individual carpets of its map, as the Narwal app's map editor does (cross without cleaning, clean, ignore, avoid).",
+      "fields": {
+        "option": {
+          "name": "Option"
+        },
+        "carpet_id": {
+          "name": "Carpet IDs",
+          "description": "Ids from the map camera's carpets attribute. Leave empty for every carpet."
         }
       }
     }
