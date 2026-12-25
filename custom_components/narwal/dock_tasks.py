@@ -130,7 +130,7 @@ def can_start_dock_task(state: NarwalState | None, task_key: str | None = None) 
         return False
     if not state.is_docked or is_clean_session_context(state):
         return False
-    if state.has_unmapped_active_dock_task:
+    if state.has_unmapped_active_dock_task or state.has_untasked_dock_bag_work:
         return False
     if state.assumed_active_dock_task is not None:
         return False

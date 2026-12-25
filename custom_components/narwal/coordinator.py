@@ -387,16 +387,32 @@ def can_edit_pending_clean_settings(state: NarwalState | None) -> bool:
 
 
 def can_apply_pending_profiles(state: NarwalState | None) -> bool:
-    """Require a docked idle state before replacing the next-clean profile."""
+    """Require a docked idle state before replacing the next-clean profile.
+
+    A docked robot whose dock runs a dust-gathering task (dock-bag drying or
+    sterilisation) reports working status 19 with field 3.18 set, for hours. The
+    app's ``RobotTaskStatus`` names 19 ``TASK_TYPE_DUST_GATHERING`` and 3.18
+    ``dustGatheringStatus``. With a current dock presence signal that is a
+    docked robot like the idle statuses: ``vacuum.start`` already accepts it
+    (``can_start_cleaning``), so the next-clean profile may be set as well.
+    """
+    if state is None:
+        return False
+    docked_dock_task = (
+        state.working_status == WorkingStatus.TASK_COMPLETED
+        and state.has_current_dock_presence_signal
+    )
     return (
-        state is not None
-        and state.working_status
-        in {
-            WorkingStatus.STANDBY,
-            WorkingStatus.DOCKED,
-            WorkingStatus.DOCKED_V2,
-            WorkingStatus.CHARGED,
-        }
+        (
+            state.working_status
+            in {
+                WorkingStatus.STANDBY,
+                WorkingStatus.DOCKED,
+                WorkingStatus.DOCKED_V2,
+                WorkingStatus.CHARGED,
+            }
+            or docked_dock_task
+        )
         and state.is_docked
         and not state.is_paused
         and not state.is_returning_to_dock

@@ -1404,9 +1404,33 @@ class NarwalState:
             # key is claimed here, so stopping from Home Assistant stays
             # unavailable until the two can be told apart.
             return False
+        if (
+            self.station_activity == 5
+            and self.working_status == WorkingStatus.TASK_COMPLETED
+        ):
+            # Field 3.18 is the app's dustGatheringStatus: 4 DRY_STATION_BAG,
+            # 5 STATION_BAG_STERILIZATION. Sterilising the dock bag is the second
+            # phase of the same start-compatible dock-bag task, so it is known
+            # station work. No task key is claimed, as for the timerless case.
+            return False
         if self.station_activity == 4 and self.has_fresh_idle_dock_drying_snapshot:
             return False
         return not (self.station_activity == 4 and self.active_dock_drying_tasks)
+
+    @property
+    def has_untasked_dock_bag_work(self) -> bool:
+        """True while the dock sterilises its bag and no task key names it.
+
+        Status 19 with field 3.18 = 5 is the app's STATION_BAG_STERILIZATION. It
+        is known station work (so it does not lock the clean settings), but no
+        task key is claimed, so no other dock task may start alongside it.
+        Timerless 3.18 = 4 keeps the #171 policy: dock starts stay available.
+        """
+        return (
+            self.working_status == WorkingStatus.TASK_COMPLETED
+            and self.station_activity == 5
+            and not self.active_dock_task_keys
+        )
 
     @property
     def active_dock_drying_tasks(self) -> tuple[str, ...]:
