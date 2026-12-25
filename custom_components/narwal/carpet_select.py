@@ -54,7 +54,7 @@ class NarwalCarpetHandlingSelect(NarwalEntity, SelectEntity):
         device_id = coordinator.config_entry.data["device_id"]
         self._attr_unique_id = f"{device_id}_carpet_handling"
         self._attr_current_option = None
-        self._last_read = 0.0
+        self._last_read: float | None = None  # monotonic time of the last good read
         self._reading = False
 
     async def async_added_to_hass(self) -> None:
@@ -68,7 +68,10 @@ class NarwalCarpetHandlingSelect(NarwalEntity, SelectEntity):
         if (
             not self._reading
             and self.coordinator.client.robot_awake
-            and time.monotonic() - self._last_read >= REFRESH_INTERVAL
+            and (
+                self._last_read is None
+                or time.monotonic() - self._last_read >= REFRESH_INTERVAL
+            )
         ):
             self.hass.async_create_task(self._async_read_option())
 
