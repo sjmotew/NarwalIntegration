@@ -680,6 +680,14 @@ class NarwalCoordinator(DataUpdateCoordinator[NarwalState]):
             for room_id, settings in room_settings.items()
         }
 
+    def record_accepted_zone_start(self, settings: RoomCleanSettings) -> None:
+        """Expose a uniform live profile without assigning fictitious room IDs."""
+        self.record_accepted_clean_start({})
+        self.active_clean_work_mode = settings.work_mode
+        self.active_clean_setting_overrides = {
+            field.name: getattr(settings, field.name) for field in fields(settings)
+        }
+
     def active_clean_setting(self, attr: str) -> object | None:
         """Return the effective live value for the current clean, if known."""
         state = self.data or self.client.state

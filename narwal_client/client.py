@@ -9,7 +9,7 @@ import logging
 import random
 import time
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -1858,16 +1858,39 @@ class NarwalClient:
         return blackboxprotobuf.encode_message({"1": task}, typedef)
 
     async def start_zone(
-        self, zones: list[list[int]], settings: RoomCleanSettings
+        self,
+        zones: list[list[int]],
+        settings: RoomCleanSettings,
+        *,
+        prepare: Callable[[], Awaitable[bool]] | None = None,
     ) -> CommandResponse:
-        """Submit a single zone task; never fall back to a whole-map clean."""
+        """Validate against the current floor before interrupting dock work."""
+        if not self.state.is_docked:
+            return CommandResponse(result_code=CommandResult.NOT_APPLICABLE)
+        try:
+            active = await self.get_map()
+        except NarwalCommandError as err:
+            _LOGGER.warning("start_zone: active map unavailable: %s", err)
+            return CommandResponse(result_code=CommandResult.NOT_APPLICABLE)
+        if not active or not active.map_id:
+            return CommandResponse(result_code=CommandResult.NOT_APPLICABLE)
+        map_id = active.map_id
+        payload = self._build_zone_clean_payload(zones, map_id, settings)
+        if len(payload) > 60000:
+            raise ValueError("Encoded zone task too large; split the rectangles")
+
+        # A dock stop may itself need the action lock.
+        if prepare is not None and not await prepare():
+            return CommandResponse(result_code=CommandResult.NOT_APPLICABLE)
         async with self._robot_start_lock:
-            active = self.state.map_data
-            if not active or not active.map_id or not self.state.is_docked or self._start_blocked():
+            current = self.state.map_data
+            if (
+                not current
+                or current.map_id != map_id
+                or not self.state.is_docked
+                or self._start_blocked()
+            ):
                 return CommandResponse(result_code=CommandResult.NOT_APPLICABLE)
-            payload = self._build_zone_clean_payload(zones, active.map_id, settings)
-            if len(payload) > 60000:
-                raise ValueError("Encoded zone task too large; split the rectangles")
             resp = await self.send_command(TOPIC_CMD_CLEAN_TASK, payload=payload, timeout=10.0)
             if _accepted_response(resp):
                 self.state.assume_robot_clean()

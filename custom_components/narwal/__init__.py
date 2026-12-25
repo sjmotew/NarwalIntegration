@@ -521,14 +521,17 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 raise HomeAssistantError("Narwal status could not be refreshed")
             if not client.state.is_docked or not can_prepare_clean_start(client.state):
                 raise HomeAssistantError("Zone cleaning requires an idle docked robot")
-            if not await coordinator.async_prepare_clean_start():
-                raise HomeAssistantError("Cannot prepare zone cleaning")
             try:
-                resp = await client.start_zone(call.data["zones"], settings)
+                resp = await client.start_zone(
+                    call.data["zones"],
+                    settings,
+                    prepare=coordinator.async_prepare_clean_start,
+                )
             except ValueError as err:
                 raise HomeAssistantError(str(err)) from err
             if not resp.accepted:
                 raise HomeAssistantError(f"Zone clean failed ({resp.result_code})")
+            coordinator.record_accepted_zone_start(settings)
             await coordinator.async_clear_map_display_cache()
             coordinator.async_set_updated_data(client.state)
 
