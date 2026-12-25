@@ -43,6 +43,21 @@ def test_docked_dust_gathering_dock_task_is_eligible():
     assert can_apply_pending_profiles(state)
 
 
+def test_docked_dock_bag_sterilisation_is_eligible():
+    """3.18 = 5 is the app's STATION_BAG_STERILIZATION, the dock bag's second phase."""
+    state = NarwalState()
+    state.update_from_base_status({"3": {"1": 19, "18": 5}, "11": 2, "47": 3})
+    assert not state.has_unmapped_active_dock_task
+    assert can_apply_pending_profiles(state)
+
+
+def test_unknown_dust_gathering_status_stays_blocked():
+    state = NarwalState()
+    state.update_from_base_status({"3": {"1": 19, "18": 7}, "11": 2, "47": 3})
+    assert state.has_unmapped_active_dock_task
+    assert not can_apply_pending_profiles(state)
+
+
 def test_status_19_without_dock_presence_is_rejected():
     """19 while returning (no dock evidence) must still block profile changes."""
     state = NarwalState()

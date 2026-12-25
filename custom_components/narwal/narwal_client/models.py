@@ -1404,6 +1404,15 @@ class NarwalState:
             # key is claimed here, so stopping from Home Assistant stays
             # unavailable until the two can be told apart.
             return False
+        if (
+            self.station_activity == 5
+            and self.working_status == WorkingStatus.TASK_COMPLETED
+        ):
+            # Field 3.18 is the app's dustGatheringStatus: 4 DRY_STATION_BAG,
+            # 5 STATION_BAG_STERILIZATION. Sterilising the dock bag is the second
+            # phase of the same start-compatible dock-bag task, so it is known
+            # station work. No task key is claimed, as for the timerless case.
+            return False
         if self.station_activity == 4 and self.has_fresh_idle_dock_drying_snapshot:
             return False
         return not (self.station_activity == 4 and self.active_dock_drying_tasks)
