@@ -68,3 +68,54 @@ async def test_action_is_local():
     c.room_clean_settings_for_rooms.return_value = profiles
     assert (await vac.async_estimate_cleaning_duration())["estimated_seconds"] == 420
     c.client.send_command.assert_not_awaited()
+
+
+def test_wall_duration_includes_unmetered_phases(monkeypatch):
+    from custom_components.narwal import duration_preview
+
+    clock = [100.0]
+    monkeypatch.setattr(duration_preview, "monotonic", lambda: clock[0])
+    model = DurationPreview()
+    floor = SimpleNamespace(map_id=1, created_at=22)
+    profiles = {1: RoomCleanSettings()}
+    state = SimpleNamespace(
+        map_data=floor,
+        has_error=False,
+        is_paused=False,
+        raw_base_status={"15": 1},
+        is_docked=False,
+        task_progress_percent=99,
+        cleaning_time=5028,
+        cleaning_area=10,
+    )
+    model.begin(state, profiles)
+    clock[0] += 5535
+    model.observe(state, changed=False, active=True)
+    clock[0] += 476
+    state.is_docked = True
+    model.observe(state, changed=False, active=False)
+    assert not model.samples
+    clock[0] += 12
+    state.raw_base_status = {"15": 1}
+    model.observe(state, changed=False, active=False)
+    model.observe(state, changed=False, active=False)
+    assert model.estimate(floor, profiles) == {"estimated_seconds": 6011, "sample_count": 1}
+
+
+@pytest.mark.parametrize("reason", ["late", "restart", "aborted"])
+def test_delayed_result_is_bounded(reason):
+    model = DurationPreview()
+    floor, profiles = sample(model, 321, "stale")
+    state = SimpleNamespace(
+        map_data=floor,
+        has_error=False,
+        is_paused=False,
+        raw_base_status={"15": 2 if reason == "aborted" else 1},
+        is_docked=True,
+    )
+    if reason == "late":
+        model.started -= 91
+    model.observe(state, changed=False, active=reason == "restart")
+    state.raw_base_status = {"15": 1}
+    model.observe(state, changed=False, active=False)
+    assert model.estimate(floor, profiles)["sample_count"] == 0

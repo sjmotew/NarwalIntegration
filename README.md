@@ -106,8 +106,11 @@ variable before `vacuum.start`. It returns `estimated_seconds` and
 `sample_count` for the pending room selection and settings without waking
 or commanding the robot. This is a local estimate, not the app's ETA.
 
-For matching HA starts the integration projects elapsed cleaning seconds
-at 95–100% progress to 100%, then requires a fresh normal end at the dock.
+Measure elapsed wall time from the accepted HA start to the first inactive
+docked update, including intermediate washes and the trip home. Require
+positive cleaned area at 95–100% and a fresh normal result within 90 seconds
+of docking. Progress is evidence, not the clock: the robot's cleaning-time
+counter may omit part of the task.
 The estimate is the median of up to five such samples for the same floor,
 room order and profiles. It excludes post-clean dock work. Pauses, faults,
 runtime changes and missing finish telemetry can prevent learning. There is
