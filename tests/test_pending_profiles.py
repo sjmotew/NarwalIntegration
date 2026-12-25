@@ -462,3 +462,21 @@ async def test_inapplicable_global_fields_preserve_latest_values_at_commit():
     async with coordinator.dock_action_lock:
         coordinator.set_pending_profile_transaction(transaction)
     assert coordinator.clean_settings.water == MopHumidity.WET
+
+
+def test_dock_bag_sterilisation_blocks_other_dock_starts():
+    """19 + 3.18 = 5 claims no task key; no second dock task may start."""
+    activity = 5
+    from custom_components.narwal.dock_tasks import can_start_dock_task
+    from narwal_client.client import NarwalClient
+
+    state = NarwalState()
+    state.update_from_base_status({"3": {"1": 19, "18": activity}, "11": 2, "47": 3})
+    assert state.has_untasked_dock_bag_work
+    assert not can_start_dock_task(state, "wash_mop")
+    assert not can_start_dock_task(state)
+    client = NarwalClient("127.0.0.1")
+    client.state = state
+    assert not client._can_start_dock_task("wash_mop")
+    # The robot clean itself stays allowed, as in the app.
+    assert can_apply_pending_profiles(state)

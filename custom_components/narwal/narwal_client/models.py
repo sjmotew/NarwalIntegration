@@ -1418,6 +1418,21 @@ class NarwalState:
         return not (self.station_activity == 4 and self.active_dock_drying_tasks)
 
     @property
+    def has_untasked_dock_bag_work(self) -> bool:
+        """True while the dock sterilises its bag and no task key names it.
+
+        Status 19 with field 3.18 = 5 is the app's STATION_BAG_STERILIZATION. It
+        is known station work (so it does not lock the clean settings), but no
+        task key is claimed, so no other dock task may start alongside it.
+        Timerless 3.18 = 4 keeps the #171 policy: dock starts stay available.
+        """
+        return (
+            self.working_status == WorkingStatus.TASK_COMPLETED
+            and self.station_activity == 5
+            and not self.active_dock_task_keys
+        )
+
+    @property
     def active_dock_drying_tasks(self) -> tuple[str, ...]:
         """Return active dock drying/disinfection tasks from telemetry only."""
         return self.telemetry_dock_drying_tasks
