@@ -5,10 +5,10 @@ Dust-bin and dock-bag drying report elapsed and target seconds in
 mop drying after a mopping clean does not appear there on a Flow 2, so its end is
 asked from the robot with ``supply/get_dry_mop_remain_time``, as the app does.
 
-That read is only sent on models where it is confirmed (``MOP_DRY_TIME_PRODUCT_KEYS``),
-only while the robot is docked and already awake, and only after a clean or a
-started mop drying, until the robot reports no drying left. An idle docked robot
-is never asked, so the read cannot keep it awake.
+As in the app, that read is only sent while the robot itself reports mop drying
+(``RobotTaskStatus.washAndDryStatus`` = DRY, base status 3.12 = 4, which the client
+exposes as ``is_drying_mop``) and is already awake. An idle docked robot and a
+model that never reports mop drying are never asked, so no model list is needed.
 """
 
 from __future__ import annotations
@@ -21,23 +21,15 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.helpers.event import async_call_later
 from homeassistant.util import dt as dt_util
 
-from .const import MOP_DRY_TIME_PRODUCT_KEYS
 from .coordinator import NarwalCoordinator
 from .entity import NarwalDockEntity
 from .narwal_client import NarwalCommandError, NarwalConnectionError
-from .narwal_client.models import (
-    DOCK_TASK_DRY_DOCK_BAG,
-    DOCK_TASK_DRY_DUST_BIN,
-    DOCK_TASK_DRY_MOP,
-)
+from .narwal_client.models import DOCK_TASK_DRY_DOCK_BAG, DOCK_TASK_DRY_DUST_BIN
 
 _LOGGER = logging.getLogger(__name__)
 
-# While a mop drying may run, ask every few minutes; close enough for an end time.
+# While the robot reports mop drying, ask every few minutes; close enough for an end.
 MOP_DRYING_SCAN_INTERVAL = timedelta(minutes=3)
-# Stop asking this long after the robot docked even if it never answered 0. The
-# app's longest mop drying is about 4.5 h.
-MOP_DRYING_WINDOW = 6 * 3600.0
 
 
 def _end_time(remaining: int | None, previous: datetime | None) -> datetime | None:
@@ -129,9 +121,6 @@ class NarwalMopDryingEndSensor(NarwalDockEntity, SensorEntity):
         device_id = coordinator.config_entry.data["device_id"]
         self._attr_unique_id = f"{device_id}_dry_mop_end"
         self._end: datetime | None = None
-        # Monotonic time from which a mop drying may be running; None = idle.
-        self._armed_since: float | None = None
-        self._docked_since: float | None = None
 
     @property
     def should_poll(self) -> bool:
@@ -145,32 +134,22 @@ class NarwalMopDryingEndSensor(NarwalDockEntity, SensorEntity):
         return self._end
 
     def _handle_coordinator_update(self) -> None:
-        """Arm the read when a clean or a mop drying starts."""
+        """Drop the end time as soon as the robot no longer reports mop drying."""
         state = self.coordinator.data
-        if state is not None:
-            if not state.is_docked:
-                # A clean or return: the dock may dry the mop once the robot is back.
-                self._armed_since = time.monotonic()
-                self._docked_since = None
-            elif self._docked_since is None:
-                self._docked_since = time.monotonic()
-            if state.assumed_dock_task == DOCK_TASK_DRY_MOP:
-                self._armed_since = time.monotonic()
+        if state is not None and not state.is_drying_mop:
+            self._end = None
         super()._handle_coordinator_update()
 
     def _should_read(self) -> bool:
+        """Ask only while the robot reports mop drying and is awake, as the app does."""
         state = self.coordinator.data
         client = self.coordinator.client
-        if self._armed_since is None or state is None or not state.is_docked:
-            return False
-        if not client.connected or not client.robot_awake:
-            # Never wake the robot for this read.
-            return False
-        docked_for = time.monotonic() - (self._docked_since or self._armed_since)
-        if docked_for > MOP_DRYING_WINDOW:
-            self._armed_since = None
-            return False
-        return True
+        return (
+            state is not None
+            and state.is_drying_mop
+            and client.connected
+            and client.robot_awake
+        )
 
     async def async_update(self) -> None:
         if not self._should_read():
@@ -181,23 +160,15 @@ class NarwalMopDryingEndSensor(NarwalDockEntity, SensorEntity):
             _LOGGER.debug("Mop drying time could not be read: %s", err)
             return
         if remaining is None:
-            # Refused (e.g. NOT_APPLICABLE): nothing to show, stop asking.
-            self._armed_since = None
             return
         self._end = _end_time(remaining, self._end)
-        if remaining == 0:
-            self._armed_since = None
         self.async_write_ha_state()
 
 
-def drying_sensors(
-    coordinator: NarwalCoordinator, product_key: str = ""
-) -> list[SensorEntity]:
-    """Return the drying end-time sensors for this model."""
-    sensors: list[SensorEntity] = []
-    if product_key in MOP_DRY_TIME_PRODUCT_KEYS:
-        sensors.append(NarwalMopDryingEndSensor(coordinator))
-    return sensors + [
+def drying_sensors(coordinator: NarwalCoordinator) -> list[SensorEntity]:
+    """Return the three drying end-time sensors."""
+    return [
+        NarwalMopDryingEndSensor(coordinator),
         NarwalDockTimerEndSensor(coordinator, DOCK_TASK_DRY_DUST_BIN, "mdi:delete-clock"),
         NarwalDockTimerEndSensor(coordinator, DOCK_TASK_DRY_DOCK_BAG, "mdi:shield-sun-outline"),
     ]

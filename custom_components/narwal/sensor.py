@@ -155,7 +155,7 @@ async def async_setup_entry(
         )
     ]
     entities.append(NarwalChargingStateSensor(coordinator))
-    entities.extend(drying_sensors(coordinator, product_key))
+    entities.extend(drying_sensors(coordinator))
     async_add_entities(entities)
 
 
