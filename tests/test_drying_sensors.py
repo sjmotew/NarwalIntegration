@@ -134,10 +134,11 @@ async def test_end_time_drops_when_drying_ends() -> None:
     assert sensor.native_value is None
 
 
-async def test_mop_sensor_never_wakes_the_robot() -> None:
-    sensor = _mop_sensor(awake=False)
+async def test_reads_a_docked_robot_that_is_not_awake() -> None:
+    """Flow 2 live: drying on the dock, no wake burst, the read answered 10256 s."""
+    sensor = _mop_sensor(awake=False, reply=10256)
     await sensor.async_update()
-    sensor.coordinator.client.get_dry_mop_remain_time.assert_not_awaited()
+    assert sensor.native_value is not None
 
 
 def test_three_sensors_on_every_model() -> None:

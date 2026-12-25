@@ -7,8 +7,9 @@ asked from the robot with ``supply/get_dry_mop_remain_time``, as the app does.
 
 As in the app, that read is only sent while the robot itself reports mop drying
 (``RobotTaskStatus.washAndDryStatus`` = DRY, base status 3.12 = 4, which the client
-exposes as ``is_drying_mop``) and is already awake. An idle docked robot and a
-model that never reports mop drying are never asked, so no model list is needed.
+exposes as ``is_drying_mop``). The docked Flow 2 answers then without a wake burst.
+An idle docked robot and a model that never reports mop drying are never asked,
+so no model list is needed and the read cannot keep an idle robot awake.
 """
 
 from __future__ import annotations
@@ -141,14 +142,12 @@ class NarwalMopDryingEndSensor(NarwalDockEntity, SensorEntity):
         super()._handle_coordinator_update()
 
     def _should_read(self) -> bool:
-        """Ask only while the robot reports mop drying and is awake, as the app does."""
+        """Ask only while the robot reports mop drying, as the app does."""
         state = self.coordinator.data
-        client = self.coordinator.client
         return (
             state is not None
             and state.is_drying_mop
-            and client.connected
-            and client.robot_awake
+            and self.coordinator.client.connected
         )
 
     async def async_update(self) -> None:
