@@ -523,16 +523,20 @@ absent fields as unknown; do not substitute zero.
 | 2.1 | **Map id** — the value `CleanTask.map_id` needs |
 | 2.3 | Resolution |
 | 2.4 / 2.5 | Grid width / height |
-| 2.6 | Coordinate transform: `6.1` = origin_y, `6.3` = origin_x |
+| 2.6 | Coordinate transform: `6.1` = origin_y, `6.3` = origin_x. The app names it `border`: `{1: min y, 2: max y, 3: min x, 4: max x}` in world cells, so `6.2 - 6.1 + 1` is the height and `6.4 - 6.3 + 1` the width |
 | 2.8 | **Dock position** `{1: {1: x, 2: y}, 2: heading}` — decimetres |
 | 2.11 | Door segments — room pair + two endpoints, 23 observed |
 | 2.12 | **Rooms** — see below |
 | 2.13 | Historical trajectory `{1: x, 2: y}` |
 | 2.17 | Entire map, gzip-compressed (~20 KB) |
-| 2.26 | Room boundary polygons, one per room |
+| 2.2 | `mapVersion` — sent back in `map/operation` (§8.1) |
+| 2.9 | **Forbidden zones** (`ForbiddenArea`, see §8.1) |
+| 2.26 | **Carpets** (`Carpet`, see §8.2). Earlier read as room polygons; the app 2.13.90 schema and a Flow 2 map both show carpets |
 | 2.32 | Furniture/annotations — type 14 doors, 2 furniture, 28 obstacles. Map-editor placed, **not** live detection |
-| 2.33 | Map area |
+| 2.33 | `editVersion` — bumped by map edits, sent back in `map/operation`. Earlier read as map area; diagnostics still label it `area` |
 | 2.34 | Creation timestamp |
+| 2.50 | Virtual walls (`VirtualWallData`) |
+| 2.51 | No-carpet areas (`NoCarpetArea`) |
 
 Use field 2.8 for the dock, not field 48 — field 48 is position history and is unreliable
 for this.
@@ -565,6 +569,189 @@ pixel = (value_dm * 10) / (resolution / 10) - origin
 
 `display_map` reports decimetres; `get_map`'s dock field is decimetres; some other map fields
 are centimetres. Mixing them silently puts the robot in the wrong room on a rendered map.
+
+### 8.1 Map editing: `map/operation`
+
+Read from the Android app 2.13.90 (`com.narwal.pita_global`, Flutter AOT, Dart 3.9.2). The
+field numbers come from the protobuf `BuilderInfo` calls in the compiled Dart code
+(`tools/dart_pb_schema.py` turns a [blutter](https://github.com/worawit/blutter) dump into the
+list below). Checked on a Flow 2 (`iSuVlI1If2`, fw `v01.10.31.07`), docked, over the local
+socket: `map/get_map`, `map/get_editable_map` and `config/get` decode as listed, and a forbidden
+zone was added and deleted again with the requests below.
+
+`map/operation` carries a list of edits for one map:
+
+```
+MapOperation.Request {
+  1: mapId            // map field 2.1
+  2: mapVersion       // map field 2.2
+  3: editVersion      // map field 2.33
+  4: [ MapOperationPayload ]   // repeated
+  5: enableShowManualAddCarpet (bool)
+  6: enableFloorPlanData (bool)
+  7: mapRequestFormat  // 0 compressed grid, 1 contour
+}
+MapOperation.Response {
+  1: result            // 1 success, 2 refused
+  2: map               // the whole map after the edit (StaticMapPayload, as in get_map)
+  3: editVersion       // current edit version, also when refused
+  4: errorCode         // 1 UNMATCHED_EDIT_VERSION, 9 INVALID_ADD_FORBIDDEN_REGION, 14 OUT_OF_MAP_BORDER, ...
+  5: unifiedErrorCode
+}
+```
+
+**Take the edit version from `map/get_editable_map`, not from `get_map`.** The robot checks
+field 3 against its own counter. On the Flow 2, `get_map` field 2.33 said 110 while the robot
+expected 122, and the first request was refused with `{1: 2, 3: 122, 4: 1}`. The app reads it
+the same way: `map/get_editable_map` with `{1: mapId}` answers `{1: 1, 2: map, 3: editVersion,
+4: {1: maxRoomNums}}`. It answers `08 02` (refused) to an empty body. Each accepted edit raises
+the version by one (122 → 123 → 124 here).
+
+Example, adding forbidden zone 3 (vacuum and mop) as a rectangle from world (-7, -47) to
+(29, -6) on map 1, map version 188, edit version 122:
+
+```
+08 01 10 bc 01 18 7a 22 3a 22 38 08 01 12 34
+  0a 0a 0d 0000e0c0 15 0000c0c0     (-7, -6)
+  0a 0a 0d 0000e841 15 0000c0c0     (29, -6)
+  0a 0a 0d 0000e841 15 00003cc2     (29, -47)
+  0a 0a 0d 0000e0c0 15 00003cc2     (-7, -47)
+  10 03 18 03                       type 3, id 3
+```
+
+The reply was `{1: 1, 3: 123}` with the zone in map field 2.9. Deleting it is
+`... 22 08 22 06 08 02 12 02 18 03` (operation 2, `ForbiddenArea {3: 3}`) with edit version 123.
+
+`MapOperationPayload` is a oneof:
+
+| Field | Operation |
+|---|---|
+| 1 | `RoomSegOperation` — split a room: 1 start point, 2 end point, 3 left room id, 4 right room id |
+| 2 | `RoomMergeOperation` — 1 room id, 2 room id, 3 new room id |
+| 3 | `RoomInfoOperation` — 1 `RoomInfo` (rename, type) |
+| 4 | **`ForbiddenAreaOperation`** — 1 operation, 2 `ForbiddenArea` |
+| 5 | `MapRotateOperation` — 1 angle |
+| 6 | **`CarpetOperation`** (§8.2) |
+| 7 | `SetMapNameOperation` — 1 name |
+| 8 | `SetFurnitureOperation` — 1 operation, 2 furniture |
+| 9 | `FloorPlanOperation` |
+| 10 | `PetHeatAreaOperation` |
+| 11 | `ThresholdOperation` |
+| 12 | `SlopeOperation` |
+| 13 | **`VirtualWallOperation`** — 1 operation (1 modify, 2 delete, 3 add), 2 `VirtualWallData {1: id, 2: start Point, 3: end Point}` |
+| 14 | `NoCarpetAreaOperation` — 1 operation (1 add, 2 modify, 3 delete), 2 `NoCarpetArea {1: id, 2: [Grid]}` |
+
+**Forbidden zones** (map field 2.9, `ForbiddenAreaOperation.operation`: 1 `SET`, 2 `DELETE`):
+
+```
+ForbiddenArea {
+  1: [ Point {1: x, 2: y} ]   // float32 on the wire, world grid cells (same units as clean_zone)
+  2: type      // 1 vacuum only, 2 mop only, 3 vacuum and mop
+  3: id
+  4: roomId
+  5: mode      // 0 region, 1 whole room
+}
+```
+
+The Flow 2 above holds one: `{1: [(-11,-34), (-6,-34), (-6,-48), (-11,-48)], 2: 3, 3: 2}`, a
+vacuum-and-mop zone of 5 × 14 cells. World cells convert to the grid the camera uses with
+`grid = world - origin` (field 2.6.3 / 2.6.1).
+
+### 8.2 Carpets
+
+Map field 2.26 is a list of carpets:
+
+```
+Carpet {
+  1: id
+  2: [ Grid {1: x, 2: y} ]   // int, world grid cells, outline
+  3: center (Grid)
+  4: carpetCleanOption      // per carpet, see below
+  5: source                 // 0 ultrasonic, 1 set by user, 2 vision
+  6: carpetModifyPolygon
+  7: material               // 1 short pile, 2 long pile
+  8: color
+  9: isFullRoomCarpet
+  10: enableDeepClean
+  11: sideBrushCleanEnabled
+}
+```
+
+`CarpetCleanOption`, with the app's own labels (`carpet_option_action_*` in its translations):
+
+| Value | Name | App label | App explanation |
+|---|---|---|---|
+| 1 | `ACROSS` | "Cross the carpet without cleaning" | lifts the mop pads and crosses carpets instead of cleaning them |
+| 2 | `PRESSURE` | "Clean" | |
+| 3 | `IGNORE` | "Ignore it" | follows the current cleaning mode, as if there were no carpet |
+| 4 | `AVOID` | "Avoid" | avoids carpets; suggested above 7 mm pile. Not allowed for a carpet in front of the dock exit |
+
+The Flow 2 has two: id 4, 28 × 40 cells, option 2, source not set (detected), and id 2, a
+runner, option 2, source 1 (drawn by the user). Id 4 matches the dense back-and-forth pattern the
+robot drives on that carpet during a clean.
+
+`CarpetOperation` (`MapOperationPayload` field 6):
+
+| Field | Meaning |
+|---|---|
+| 1 | carpet id |
+| 2 | `CarpetCleanOption` |
+| 3 | operation: 0 set clean option, 1 add, 2 set (reshape), 3 delete |
+| 4 | outline `[Grid]` |
+| 5 | modified outline `[Grid]` |
+| 6 | whole room |
+| 7 | deep clean |
+| 8 | side brush |
+| 12 | room id |
+
+**The global carpet setting lives in the config, not the map.** `config/set`
+(`SetConfig.Request`) takes it as a single field, the same way `speechControlEnabled` is set in
+[SEND-COMMAND.md](SEND-COMMAND.md). `config/get` answers with `GetConfig.Response.Config` under
+field 2, and **the two messages are numbered differently**. Both columns below are read from
+the app schema:
+
+| Setting | `config/set` | `config/get` (2.x) | Values |
+|---|---|---|---|
+| `cleanCarpetEnabled` | 9 | 8 | bool |
+| `carpetCleanOption` — robot-wide carpet behaviour | 15 | 15 | `CarpetCleanOption` |
+| `carpetCleanCustomEnabled` — each carpet's own option wins | 16 | 16 | bool |
+| `addCarpetCleanOption` — option for newly detected carpets | 17 | 17 | `CarpetCleanOption` |
+| `carpetCleanPriorityOption` | 45 | 46 | 1 default, 2 carpets first |
+| `carpetDeepCleanOption` | 46 | 47 | 1 off, 2 on |
+| `carpetOptionAdapatStrategy` (sic) | 50 | 52 | 1 off, 2 smart |
+| `carpetCleanSidebrushOption` | 51 | 53 | 1 off (`..._DISBALED` in the app), 2 on |
+| `addCarpetDeepCleanOption` | 52 | 54 | 1 off, 2 on |
+
+In `config/get`, 45 is `buildDateTime` (a string) and 51 is `stationLightCtrlType`. Neither is a
+carpet field. The Flow 2 above answers `8: 1, 15: 2, 17: 2, 46: 2, 47: 2`: carpet cleaning on,
+clean carpets, the same for new carpets, carpets first, deep clean on. 16 is absent there, so
+per-carpet mode is off.
+
+"Skip carpets for this clean" ([#193](https://github.com/sjmotew/NarwalIntegration/issues/193))
+can be done in two ways:
+
+- **One carpet:** `CarpetOperation {1: id, 2: option}` through `map/operation`, the app map
+  editor's per-carpet setting (see below). Read the carpet's current option from map field
+  2.26.4 first and set it back afterwards. This leaves the other carpets and the config
+  alone.
+- **All carpets:** `config/set` `78 04` (field 15 = `AVOID`) before the start and the previous
+  value afterwards. Read `config/get` field 16 first. The field-15 route assumes 16 is off,
+  as on the Flow 2 above. If 16 is set, each carpet's own option is expected to win; that case
+  has not been tested. Then set the carpets one by one, or save 16, clear it with `config/set`
+  field 16 and restore it afterwards.
+
+On the Flow 2, `78 04` was answered `08 01`. Afterwards `config/get` showed three changes; the
+robot had adjusted two related fields itself (`config/get` numbering):
+- 15: 2 → 4
+- 17 (option for new carpets): 2 → 4
+- 8 (carpet cleaning on; `config/set` field 9): 1 → unset
+
+`78 02` brought back the original reply byte for byte, including 8 and 17. Per carpet it is a
+`CarpetOperation {1: id, 2: 4}` through `map/operation` (operation 0 is the default and is
+left out). On the Flow 2, `... 22 06 32 04 08 04 10 04` set carpet 4 to `AVOID` (map field
+2.26.4 read 4 in the reply), `10 01` to `ACROSS`, and `10 02` back. The app's map editor sets
+carpets one by one this way. The robot-wide `config/set` field 15 is a separate setting, so a
+single carpet can be crossed for one clean without touching the others.
 
 ---
 

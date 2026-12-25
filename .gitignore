@@ -48,6 +48,8 @@ tools/*
 # ...and the dashboard generator, which users run against their own registry.
 !tools/gen_dashboard.py
 !tools/capture_carpet_setting.py
+# ...and the reader that recovers protobuf field numbers from the app (PROTOCOL.md §8.1).
+!tools/dart_pb_schema.py
 captures/
 proto/
 apk/
