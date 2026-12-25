@@ -43,3 +43,26 @@ async def test_gate_and_throttle():
     assert sensor.native_value == 93
     assert sensor.extra_state_attributes == {"full_charge_capacity_mah": 6000}
     c.wake.assert_not_called()
+
+
+async def test_transient_feature_failure_and_packed_ids(monkeypatch):
+    import time
+
+    now = [1000.0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    coordinator = MagicMock()
+    client = coordinator.client
+    client.connected = client.robot_awake = True
+    client.get_feature_list = AsyncMock(side_effect=[TimeoutError(), {1: [15, 53]}])
+    client.send_command = AsyncMock()
+    client.send_command.return_value.data = {"8": 94}
+    sensor = BatteryHealthSensor(coordinator)
+    sensor.async_write_ha_state = MagicMock()
+    await sensor._refresh(None)
+    client.send_command.assert_not_called()
+    now[0] += 600
+    await sensor._refresh(None)
+    assert sensor.native_value == 94
+    now[0] += 600
+    await sensor._refresh(None)
+    client.send_command.assert_awaited_once()

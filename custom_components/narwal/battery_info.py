@@ -83,14 +83,18 @@ class BatteryHealthSensor(NarwalEntity, SensorEntity):
                 flags = await client.get_feature_list()
                 if not flags:
                     return
-                self._supported = flags.get(53) == 1  # supportBatteryHealthInfo
+                # Scalar supportBatteryHealthInfo, or packed IDs in field 1 (#180).
+                packed = flags.get(1)
+                self._supported = flags.get(53) == 1 or (
+                    53 not in flags and isinstance(packed, list) and 53 in packed
+                )
             if not self._supported or not client.robot_awake:
                 return
+            self._next_read = now + 6 * 3600
             response = await client.send_command("info/battery_info", timeout=8)
             # Field 1 is capacity, NOT a command result.
             self._metrics = battery_metrics(response.data)
         except Exception as err:
             _LOGGER.debug("Battery read unavailable: %s", type(err).__name__)
             self._metrics = {}
-        self._next_read = now + 6 * 3600
         self.async_write_ha_state()
