@@ -503,8 +503,15 @@ consumables on a robot asking for six parts (§10).
 5 roller brush, 6 detergent, 7 smart-module filter, 8 dust bag, 20 station bag,
 21 silver ions, 22 curing agent, 23 heavy detergent, 24 inner dust box.
 
-**Per-consumable remaining life % is believed cloud-only** — no local topic has produced it.
-That claim is inherited rather than tested, and is listed in §11.
+**Per-consumable remaining life %:** no local reply has established remaining
+life for brushes, mop or filters. The app (2.13.90) has a separate cloud
+consumables/use/percentage endpoint and a supportConsumablesOnCloud feature
+(flag 69, observed on Flow 2). Neither that flag nor a missing alert proves
+a specific percentage. The local GetConsumableInfo schema has two item
+lists, not a series of percentages. Do not treat unknown scalar fields as
+remaining life. Diagnostics report the scalar cloud flag when known and
+use null for readings absent from the current base-status packet. No cloud
+access is needed for this check. See #79 for captures still needed.
 
 **`status/robot_base_status`** carries the numeric/station side: fields 20, 21, 23, 24, 35,
 36, 38, 39, 41. Which of them a robot sends varies by model and firmware, and absence is

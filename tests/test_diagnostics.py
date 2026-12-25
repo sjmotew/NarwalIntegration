@@ -305,3 +305,33 @@ class TestRawPayloads:
 
     def test_map_summary_handles_a_robot_with_no_map(self) -> None:
         assert _map_summary(None) is None
+
+
+async def test_consumable_percentages_distinguish_zero_and_absent() -> None:
+    """A missing field must not borrow a default or a previous packet's value."""
+    entry = _make_entry()
+    state = _make_state(
+        raw_base_status={"41": 0},
+        detergent_remaining=0,
+        dust_bag_health=42.0,
+        curing_agent_consumption_percent=100,
+    )
+    _make_entry_with_runtime(entry, state)
+    client = entry.runtime_data.client
+    client.get_feature_list.return_value = {69: 1}
+    result = await async_get_config_entry_diagnostics(MagicMock(), entry)
+    c = result["consumables"]
+    assert c["dust_bag_health"] is None
+    assert c["detergent_remaining"] == 0
+    assert c["curing_agent_consumption_percent"] is None
+    assert c["supports_cloud_consumables"] is True
+    client.get_feature_list.assert_awaited_once()
+    state.raw_base_status = {"35": 42.0, "38": 100}
+    for flags, expected in (({69: 0}, False), ({}, None), ({69: [1, 2]}, None)):
+        client.get_feature_list.return_value = flags
+        result = await async_get_config_entry_diagnostics(MagicMock(), entry)
+        c = result["consumables"]
+        assert c["dust_bag_health"] == 42.0
+        assert c["detergent_remaining"] is None
+        assert c["curing_agent_consumption_percent"] == 100
+        assert c["supports_cloud_consumables"] is expected
