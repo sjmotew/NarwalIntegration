@@ -51,6 +51,24 @@ def test_dock_timer_sensor_reads_the_task_timer() -> None:
     assert sensor.native_value is None
 
 
+def test_dock_timer_sensor_clears_on_an_explicit_stop() -> None:
+    """An accepted stop removes the task timer; the end must go at once."""
+    from narwal_client.models import NarwalState
+
+    state = NarwalState()
+    state.set_dock_drying_task("dry_dock_bag", 0, 3600, ("12", "13"))
+    state.dock_drying_status_time = ds.time.monotonic()
+    coordinator = _coordinator()
+    coordinator.data = state
+    sensor = ds.NarwalDockTimerEndSensor(coordinator, "dry_dock_bag", "mdi:x")
+    sensor.hass = None
+    sensor._handle_coordinator_update()
+    assert sensor.native_value is not None
+    state.clear_dock_drying_task("dry_dock_bag")  # stop accepted, freshness cleared
+    sensor._handle_coordinator_update()
+    assert sensor.native_value is None
+
+
 def test_dock_timer_sensor_keeps_its_end_between_packets() -> None:
     """Stale timer fields between dock packets must not flap the sensor to unknown."""
     coordinator = _coordinator()
@@ -62,6 +80,7 @@ def test_dock_timer_sensor_keeps_its_end_between_packets() -> None:
     end = sensor.native_value
     coordinator.data.dock_task_timer.return_value = None
     coordinator.data.has_recent_dock_drying_status = False
+    coordinator.data.dock_drying_tasks = {"dry_dust_bin": object()}  # stale, not cleared
     sensor._handle_coordinator_update()
     assert sensor.native_value == end
 

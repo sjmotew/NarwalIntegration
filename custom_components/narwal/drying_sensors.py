@@ -78,11 +78,15 @@ class NarwalDockTimerEndSensor(NarwalDockEntity, SensorEntity):
             # since it arrived, or the end moves later whenever packets pause.
             age = max(0.0, time.monotonic() - timer.observed_at)
             self._end = _end_time(max(0, int(timer.remaining - age)), self._end)
-        elif state is not None and state.has_recent_dock_drying_status:
-            # Fresh timer fields without this task: it has ended or was stopped.
+        elif state is not None and (
+            state.has_recent_dock_drying_status
+            or self._task not in state.dock_drying_tasks
+        ):
+            # Fresh timer fields without this task, or the task was cleared
+            # (an accepted stop): it has ended.
             self._end = None
-        # Otherwise the timer fields are only stale between dock packets; keep the
-        # last end instead of flapping to unknown until the next packet.
+        # Otherwise only the timer's freshness lapsed between dock packets; keep
+        # the last end instead of flapping to unknown until the next packet.
         self._schedule_expiry()
         super()._handle_coordinator_update()
 
