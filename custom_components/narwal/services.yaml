@@ -148,3 +148,11 @@ get_topic_response:
           step: 0.5
           unit_of_measurement: s
           mode: box
+
+get_cleaning_timeline:
+  name: Get cleaning timeline
+  description: Return the current or most recently reported events and completed room passes.
+  target:
+    entity:
+      integration: narwal
+      domain: vacuum

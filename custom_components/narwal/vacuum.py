@@ -28,6 +28,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 
 from . import NarwalConfigEntry
+from .timeline import cleaning_timeline
 from .const import (
     SERVICE_GET_TOPIC_RESPONSE,
     UNVERSIONED_FAN_SPEED_MAP,
@@ -332,6 +333,10 @@ async def async_setup_entry(
     async_add_entities([NarwalVacuum(coordinator)])
 
     platform = entity_platform.async_get_current_platform()
+    platform.async_register_entity_service(
+        "get_cleaning_timeline", {}, "async_get_cleaning_timeline",
+        supports_response=SupportsResponse.ONLY,
+    )
     platform.async_register_entity_service(
         SERVICE_GET_TOPIC_RESPONSE,
         GET_TOPIC_RESPONSE_SCHEMA,
@@ -849,6 +854,16 @@ class NarwalVacuum(NarwalEntity, RestoreEntity, StateVacuumEntity):
                 "narwal.get_topic_response is the action for reading a topic"
             )
         _raise_if_command_failed(resp, f"command {topic}")
+
+    async def async_get_cleaning_timeline(self) -> ServiceResponse:
+        """Read the robot's timeline once, without starting a task."""
+        response = await self._async_send_raw(
+            "get_cleaning_timeline", "info/get_clean_time_line", bytes([8, 3]), 8.0
+        )
+        try:
+            return cleaning_timeline(response.raw_payload or b"")
+        except ValueError as err:
+            raise HomeAssistantError("No valid Narwal cleaning timeline available") from err
 
     async def async_get_topic_response(
         self,

@@ -98,3 +98,18 @@ Every release is CI-tested, deployed to a live Home Assistant instance and verif
 Unofficial, community-developed, not affiliated with or endorsed by Narwal. The protocol was
 reverse-engineered from network traffic and the Narwal app; a firmware update may break it at any
 time. No data leaves your network. Use at your own risk. [MIT](LICENSE).
+
+### Cleaning timeline
+
+Call `narwal.get_cleaning_timeline` with a vacuum target and a response
+variable. This on-demand read may wake the robot. It returns the robot's
+current or last reported timeline, not a multi-day archive. Compare the UTC
+`start` with your expected job before treating a snapshot as current.
+`end` and `result` require a terminal event (result 1 means normal end).
+`room_passes` is keyed by string room ID and counts explicit finish events
+separately for `vacuum`, `mop` and `vacuum_and_mop`. A missing counter
+is not evidence that a room was skipped. `current_room_id` is the last
+unclosed room. The last 100 events include primary task, event, room, mode
+and result codes (primary 4 cleaning, 6 finished; event 1 start, 2 finish;
+modes 2 vacuum, 3 mop, 4 combined). Counts cover all returned nodes even
+when `truncated` is true. Unsupported or malformed replies raise an error.
