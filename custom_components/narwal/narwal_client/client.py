@@ -1783,11 +1783,9 @@ class NarwalClient:
     ) -> list[dict]:
         """Synthesize a boustrophedon coverage path over a rectangle interior.
 
-        ZoneOption field 4 (coverage) is MANDATORY — the robot returns
-        NOT_APPLICABLE without it and does not compute the path itself — but
-        it does NOT validate the path against its own planner, so a serpentine
-        grid of the interior cells is accepted (verified with a fresh
-        rectangle). Adjacent points differ by 1 to mimic a connected walk.
+        Keep the tested ZoneOption field 4 pattern: adjacent interior
+        points within each row, alternating direction every other row.
+        This is the encoded path, not a guarantee of physical coverage.
         """
         pts: list[dict] = []
         direction = 1
@@ -1857,25 +1855,50 @@ class NarwalClient:
         }}}
         return blackboxprotobuf.encode_message({"1": task}, typedef)
 
+    def _zone_start_idle(self) -> bool:
+        """Do not replace a map or dispatch a zone under another robot task."""
+        return (
+            self.state.is_docked
+            and self.state.working_status != WorkingStatus.REMAPPING
+            and not _clean_session_context(self.state)
+        )
+
     async def start_zone(
         self,
         zones: list[list[int]],
         settings: RoomCleanSettings,
         *,
+        apply_map: Callable[[MapData], None] | None = None,
         prepare: Callable[[], Awaitable[bool]] | None = None,
     ) -> CommandResponse:
         """Validate against the current floor before interrupting dock work."""
-        if not self.state.is_docked:
+        if not self._zone_start_idle():
             return CommandResponse(result_code=CommandResult.NOT_APPLICABLE)
         try:
-            active = await self.get_map()
+            active = await self.fetch_map()
         except NarwalCommandError as err:
             _LOGGER.warning("start_zone: active map unavailable: %s", err)
             return CommandResponse(result_code=CommandResult.NOT_APPLICABLE)
-        if not active or not active.map_id:
+        # A task may have started in the app while the map was in flight.
+        if not active or not active.map_id or not self._zone_start_idle():
             return CommandResponse(result_code=CommandResult.NOT_APPLICABLE)
-        map_id = active.map_id
-        payload = self._build_zone_clean_payload(zones, map_id, settings)
+        identity = (active.map_id, active.created_at)
+        if apply_map is None:
+            self.state.map_data = active
+        else:
+            # HA must swap the map and align the retained trail atomically.
+            apply_map(active)
+
+        if active.width <= 0 or active.height <= 0:
+            raise ValueError("Active map dimensions unavailable; cannot verify zones")
+        for x1, y1, x2, y2 in validate_zones(zones):
+            for x, y in ((x1, y1), (x2, y2)):
+                if not (
+                    0 <= x - active.origin_x < active.width
+                    and 0 <= y - active.origin_y < active.height
+                ):
+                    raise ValueError("Zone extends outside the active map")
+        payload = self._build_zone_clean_payload(zones, active.map_id, settings)
         if len(payload) > 60000:
             raise ValueError("Encoded zone task too large; split the rectangles")
 
@@ -1886,8 +1909,8 @@ class NarwalClient:
             current = self.state.map_data
             if (
                 not current
-                or current.map_id != map_id
-                or not self.state.is_docked
+                or (current.map_id, current.created_at) != identity
+                or not self._zone_start_idle()
                 or self._start_blocked()
             ):
                 return CommandResponse(result_code=CommandResult.NOT_APPLICABLE)

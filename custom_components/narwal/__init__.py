@@ -525,6 +525,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 resp = await client.start_zone(
                     call.data["zones"],
                     settings,
+                    apply_map=coordinator.apply_fetched_map,
                     prepare=coordinator.async_prepare_clean_start,
                 )
             except ValueError as err:

@@ -116,10 +116,20 @@ data:
 Each rectangle is [x1, y1, x2, y2] with opposite corners in either order.
 Use 1–8 rectangles, integer coordinates between -32767 and 32767, at least
 two grid units per side. Requests are limited to 4096 interior path points
-and 60000 encoded bytes. All rectangles share the same mode, suction, water,
+and 60000 encoded bytes. Both corners must fall inside the active map grid
+(origin inclusive, origin plus width/height exclusive). Unknown dimensions
+or an out-of-bounds corner cause rejection before dock preparation. Bounds
+do not establish that the area is reachable or on the intended floor.
+All rectangles share the same mode, suction, water,
 mop strength, passes and route options as a single clean_rooms request.
 This action does not combine rooms and zones or modify saved room profiles.
-No map picker is included. Hardware validation on Flow 2 is pending.
+No map picker is included.
+
+A [Flow 2 hardware run](https://github.com/sjmotew/NarwalIntegration/pull/220#issuecomment-8032750410)
+confirmed a single vacuum-only zone on the intended floor and an automatic
+return to the dock. Full interior coverage was not established. Multiple
+rectangles and the subsequent start guards have only been tested offline.
+Starting a valid job can interrupt dock work, including drying.
 
 Zone encoding and coverage adapted from
 [sytchi/NarwalIntegration](https://github.com/sytchi/NarwalIntegration/tree/f527b72c946795d580418022b8337fbf9e20a4b0)

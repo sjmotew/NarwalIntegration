@@ -156,7 +156,7 @@ ACTIVE_MAP_FETCH_ERRORS: tuple[type[Exception], ...] = (
     ConnectionClosed,
 )
 
-#: Trail state a fetched map can change. ``_apply_fetched_map`` saves it before
+#: Trail state a fetched map can change. ``apply_fetched_map`` saves it before
 #: the swap and puts it back if aligning the trail fails; a field added to
 #: ``_reset_map_display_cache_state`` belongs here too.
 _TRAIL_STATE_ATTRS = (
@@ -2577,7 +2577,7 @@ class NarwalCoordinator(DataUpdateCoordinator[NarwalState]):
             # would bind the old floor's trail to this one.
             self._pending_map_display_cache_snapshot = queued
 
-    def _apply_fetched_map(self, map_data: MapData) -> None:
+    def apply_fetched_map(self, map_data: MapData) -> None:
         """Make a fetched map the held one and align the trail, or change nothing.
 
         Synchronous on purpose: nothing runs between the swap and the
@@ -3176,7 +3176,7 @@ class NarwalCoordinator(DataUpdateCoordinator[NarwalState]):
                     # A clean began while the robot was asked: the map is not
                     # swapped under a task, the held one stays.
                     return ActiveMapRefresh(client.state.map_data, held=True)
-                self._apply_fetched_map(map_data)
+                self.apply_fetched_map(map_data)
                 self._record_active_map_outcome(
                     _ActiveMapOutcome(at=time.monotonic(), map_data=map_data)
                 )

@@ -39,7 +39,7 @@ async def test_zone_requires_dock_and_map():
     client.send_command = AsyncMock(return_value=CommandResponse(result_code=0))
     args = ([[0, 0, 6, 6]], RoomCleanSettings())
     client.fetch_map = AsyncMock(side_effect=lambda: client.state.map_data)
-    client.state.map_data = MapData(map_id=77)
+    client.state.map_data = MapData(map_id=77, width=10, height=10)
     await client.start_zone(*args)
     client.state.working_status = WorkingStatus.DOCKED
     client.state.dock_presence = 6
@@ -47,7 +47,7 @@ async def test_zone_requires_dock_and_map():
     client.state.map_data = None
     await client.start_zone(*args)
     client.send_command.assert_not_called()
-    client.state.map_data = MapData(map_id=77)
+    client.state.map_data = MapData(map_id=77, width=10, height=10)
     await client.start_zone(*args)
     client.send_command.assert_awaited_once()
 
@@ -57,8 +57,8 @@ def _docked_client():
     client.state.working_status = WorkingStatus.DOCKED
     client.state.dock_presence = 6
     client.state.dock_field11 = 2
-    client.state.map_data = MapData(map_id=77)
-    client.fetch_map = AsyncMock(return_value=MapData(map_id=88))
+    client.state.map_data = MapData(map_id=77, width=10, height=10)
+    client.fetch_map = AsyncMock(return_value=MapData(map_id=88, width=10, height=10))
     client.send_command = AsyncMock(return_value=CommandResponse(result_code=0))
     return client
 
@@ -105,4 +105,55 @@ async def test_zone_floor_changed_during_preparation():
 
     result = await client.start_zone([[0, 0, 6, 6]], RoomCleanSettings(), prepare=prepare)
     assert not result.accepted
+    client.send_command.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_zone_same_id_remapped_during_preparation():
+    client = _docked_client()
+
+    async def prepare():
+        client.state.map_data = MapData(map_id=88, created_at=123, width=10, height=10)
+        return True
+
+    result = await client.start_zone([[0, 0, 6, 6]], RoomCleanSettings(), prepare=prepare)
+    assert not result.accepted
+    client.send_command.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("rect", [
+    [-6, 10, 0, 12], [-5, 9, 0, 12], [5, 12, 0, 10], [0, 15, -5, 10],
+    [200, 200, 210, 210],
+])
+async def test_zone_checks_every_corner_before_dock_preparation(rect):
+    client = _docked_client()
+    client.fetch_map.return_value = MapData(
+        map_id=88, origin_x=-5, origin_y=10, width=10, height=5
+    )
+    prepare = AsyncMock(return_value=True)
+    with pytest.raises(ValueError, match="outside"):
+        await client.start_zone([[4, 14, -5, 10], rect], RoomCleanSettings(), prepare=prepare)
+    prepare.assert_not_awaited()
+    client.send_command.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_zone_accepts_edge_cells_in_reverse_order():
+    client = _docked_client()
+    client.fetch_map.return_value = MapData(
+        map_id=88, origin_x=-5, origin_y=10, width=10, height=5
+    )
+    result = await client.start_zone([[4, 14, -5, 10]], RoomCleanSettings())
+    assert result.accepted
+
+
+@pytest.mark.asyncio
+async def test_zone_requires_known_dimensions():
+    client = _docked_client()
+    client.fetch_map.return_value = MapData(map_id=88)
+    prepare = AsyncMock(return_value=True)
+    with pytest.raises(ValueError, match="dimensions"):
+        await client.start_zone([[0, 0, 6, 6]], RoomCleanSettings(), prepare=prepare)
+    prepare.assert_not_awaited()
     client.send_command.assert_not_awaited()
