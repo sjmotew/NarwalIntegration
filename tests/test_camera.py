@@ -735,3 +735,23 @@ async def test_render_skips_a_map_that_became_undrawable(static_map: MapData | N
     camera.hass.async_add_executor_job.assert_not_called()
     camera.async_write_ha_state.assert_called_once()
     assert camera._cached_image is None
+
+
+def test_vision_map_attribute_not_furniture():
+    """Only public detections with valid grid centers, not saved or hidden objects."""
+    static = _map_with_dock()
+    static.origin_x, static.origin_y = -10, -20
+    detection = {"2": 18, "3": {"1": {"1": 1.5, "2": 0x40000000}}, "5": "private"}
+    static.raw = {"32": {"1": detection, "2": detection, "4": detection}}
+    attrs = NarwalMapCamera._map_card_attributes(static, None, 0, 1.0, 300, 240)
+    assert attrs["vision_obstacles"] == [
+        {"label": "chair_u_legs", "label_id": 18, "x": 11.5, "y": 22.0}
+    ]
+    assert "vision_obstacles" in _MAP_CARD_ATTRIBUTES
+    static.raw["32"]["2"] = [
+        None, {}, {"2": 1, "3": {"1": {"1": float("nan")}}},
+        {"2": 1, "3": {"1": {"1": -99.0}}},
+        *[dict(detection, **{"2": label}) for label in (0, 13, 200, 999, 45)],
+    ]
+    attrs = NarwalMapCamera._map_card_attributes(static, None, 0, 1.0, 300, 240)
+    assert [o["label"] for o in attrs["vision_obstacles"]] == ["unknown", "pet_bowl"]
