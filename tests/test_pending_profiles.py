@@ -34,6 +34,22 @@ def test_standby_with_observed_dock_fields_is_eligible():
     assert can_apply_pending_profiles(state)
 
 
+def test_docked_dust_gathering_dock_task_is_eligible():
+    """Dock-bag drying: status 19 with 3.18 = 4, docked for hours (Flow 2 live)."""
+    state = NarwalState()
+    state.update_from_base_status({"3": {"1": 19, "18": 4}, "11": 2, "47": 3})
+    assert state.working_status == WorkingStatus.TASK_COMPLETED
+    assert state.has_current_dock_presence_signal
+    assert can_apply_pending_profiles(state)
+
+
+def test_status_19_without_dock_presence_is_rejected():
+    """19 while returning (no dock evidence) must still block profile changes."""
+    state = NarwalState()
+    state.update_from_base_status({"3": {"1": 19}})
+    assert not can_apply_pending_profiles(state)
+
+
 @pytest.mark.parametrize("kind", ["off_dock", "paused", "returning", "cleaning", "unknown"])
 def test_non_idle_or_unconfirmed_dock_is_rejected(kind):
     state = _standby_docked()
