@@ -112,6 +112,12 @@ TOPIC_CMD_GET_CURRENT_TASK = "clean/current_clean_task/get"
 # Map
 TOPIC_CMD_GET_MAP = "map/get_map"
 TOPIC_CMD_GET_ALL_MAPS = "map/get_all_reduced_maps"
+TOPIC_CMD_MAP_OPERATION = "map/operation"  # edit forbidden zones, carpets, ...
+TOPIC_CMD_GET_EDITABLE_MAP = "map/get_editable_map"  # current edit version
+
+# Settings
+TOPIC_CMD_GET_CONFIG = "config/get"
+TOPIC_CMD_SET_CONFIG = "config/set"
 
 # Camera (developer commands)
 TOPIC_CMD_TAKE_PICTURE = "developer/take_picture"

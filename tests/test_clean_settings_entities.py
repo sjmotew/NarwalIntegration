@@ -1020,9 +1020,10 @@ class TestRoomNarwalSettingSelect:
         )
         listeners[0]()
 
+        # + 1: the robot-wide carpet handling select.
         assert len(added_entities) == len(SELECT_DESCRIPTIONS) + len(
             LEGACY_SELECT_DESCRIPTIONS
-        ) + len(ROOM_SELECT_DESCRIPTIONS)
+        ) + len(ROOM_SELECT_DESCRIPTIONS) + 1
         assert room_mode._attr_translation_placeholders == {"room_name": "Pantry"}
         assert room_mode.extra_state_attributes["room_name"] == "Pantry"
 

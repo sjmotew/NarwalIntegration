@@ -176,7 +176,7 @@ def test_handle_update_replaces_pending_render_when_state_returns_to_cache() -> 
     state.map_display_data = MapDisplayData(robot_x=4.0, robot_y=6.0)
     camera = _camera(state)
     cached_key = (
-        (0, 123, 0, 0, 100, 100),
+        (0, 123, 0, 0, 100, 100, 0),
         (True, False, False),
         (0, 1.0),
         4.0,

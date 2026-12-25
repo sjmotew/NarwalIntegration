@@ -17,6 +17,7 @@ from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 from homeassistant.util import slugify
 
 from . import NarwalConfigEntry
+from .carpet_select import NarwalCarpetHandlingSelect
 from .const import (
     MOP_STRENGTH_MAP,
     UNVERSIONED_FAN_SPEED_MAP,
@@ -348,6 +349,7 @@ async def async_setup_entry(
                 LegacyNarwalSettingSelect(coordinator, description)
                 for description in LEGACY_SELECT_DESCRIPTIONS
             ),
+            NarwalCarpetHandlingSelect(coordinator),
         ]
     )
     async_add_room_setting_entities()
