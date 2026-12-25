@@ -98,3 +98,12 @@ Every release is CI-tested, deployed to a live Home Assistant instance and verif
 Unofficial, community-developed, not affiliated with or endorsed by Narwal. The protocol was
 reverse-engineered from network traffic and the Narwal app; a firmware update may break it at any
 time. No data leaves your network. Use at your own risk. [MIT](LICENSE).
+
+### Detected obstacles on the map
+
+The map camera provides a non-recorded `vision_obstacles` attribute when
+the static map reports visible detections. Up to 100 entries expose
+`label` (e.g. `cable`, `chair_u_legs`, `pet_bowl` or `unknown`), numeric
+`label_id` and center `x` / `y` in the same grid as rooms. This snapshot
+is not a live safety signal. Missing data does not mean the path is clear.
+Saved furniture, hidden objects, images and custom object names are not included.

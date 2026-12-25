@@ -30,6 +30,7 @@ from .map_geometry import (
 from .map_geometry import map_rotation as rotation_option
 from .map_geometry import map_zoom as zoom_option
 from .narwal_client.const import WorkingStatus
+from .vision import vision_obstacles
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,7 +46,7 @@ _PATH_ATTRIBUTE_TAIL_POINTS = 100
 
 # Map-card attributes change with every frame and are only useful live.
 _MAP_CARD_ATTRIBUTES = frozenset(
-    {"calibration_points", "vacuum_position", "charger", "path", "rooms"}
+    {"calibration_points", "vacuum_position", "charger", "path", "rooms", "vision_obstacles"}
 )
 
 
@@ -280,6 +281,8 @@ class NarwalMapCamera(NarwalEntity, Camera):
             }
         if rooms:
             attributes["rooms"] = rooms
+        if detections := vision_obstacles(static_map):
+            attributes["vision_obstacles"] = detections
         if not display:
             return attributes
 
