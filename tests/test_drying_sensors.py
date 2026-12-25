@@ -31,27 +31,120 @@ def _coordinator() -> MagicMock:
     return coordinator
 
 
+def _timer_sensor(coordinator: MagicMock) -> ds.NarwalDockTimerEndSensor:
+    sensor = ds.NarwalDockTimerEndSensor(coordinator, "dry_dust_bin", "mdi:x")
+    sensor.hass = None
+    return sensor
+
+
 def test_dock_timer_sensor_reads_the_task_timer() -> None:
     coordinator = _coordinator()
     timer = MagicMock(remaining=1800, observed_at=ds.time.monotonic())
     coordinator.data.dock_task_timer.return_value = timer
-    sensor = ds.NarwalDockTimerEndSensor(coordinator, "dry_dust_bin", "mdi:x")
+    sensor = _timer_sensor(coordinator)
+    sensor._handle_coordinator_update()
     assert sensor.native_value is not None
+    # Fresh timer fields without the task: it ended.
     coordinator.data.dock_task_timer.return_value = None
+    coordinator.data.has_recent_dock_drying_status = True
+    sensor._handle_coordinator_update()
     assert sensor.native_value is None
 
 
-async def test_mop_sensor_polls_the_robot() -> None:
+def test_dock_timer_sensor_keeps_its_end_between_packets() -> None:
+    """Stale timer fields between dock packets must not flap the sensor to unknown."""
+    coordinator = _coordinator()
+    coordinator.data.dock_task_timer.return_value = MagicMock(
+        remaining=1800, observed_at=ds.time.monotonic()
+    )
+    sensor = _timer_sensor(coordinator)
+    sensor._handle_coordinator_update()
+    end = sensor.native_value
+    coordinator.data.dock_task_timer.return_value = None
+    coordinator.data.has_recent_dock_drying_status = False
+    sensor._handle_coordinator_update()
+    assert sensor.native_value == end
+
+
+def test_dock_timer_sensor_expires_without_an_update() -> None:
+    coordinator = _coordinator()
+    sensor = _timer_sensor(coordinator)
+    sensor._end = ds.dt_util.utcnow() - timedelta(seconds=1)
+    assert sensor.native_value is None
+
+
+def _mop_sensor(*, docked=True, awake=True, reply=4519) -> ds.NarwalMopDryingEndSensor:
     coordinator = _coordinator()
     coordinator.client.connected = True
-    coordinator.client.get_dry_mop_remain_time = AsyncMock(return_value=4519)
+    coordinator.client.robot_awake = awake
+    coordinator.data.is_docked = docked
+    coordinator.data.assumed_dock_task = ""
+    coordinator.client.get_dry_mop_remain_time = AsyncMock(return_value=reply)
     sensor = ds.NarwalMopDryingEndSensor(coordinator)
     sensor.async_write_ha_state = MagicMock()
+    return sensor
+
+
+async def test_idle_docked_robot_is_never_asked() -> None:
+    sensor = _mop_sensor()
+    sensor._handle_coordinator_update()
+    await sensor.async_update()
+    sensor.coordinator.client.get_dry_mop_remain_time.assert_not_awaited()
+
+
+async def test_mop_sensor_reads_after_a_clean_until_zero() -> None:
+    sensor = _mop_sensor(docked=False)
+    sensor._handle_coordinator_update()  # cleaning arms the read
+    await sensor.async_update()  # not docked yet: no read
+    sensor.coordinator.client.get_dry_mop_remain_time.assert_not_awaited()
+    sensor.coordinator.data.is_docked = True
+    sensor._handle_coordinator_update()
     await sensor.async_update()
     assert sensor.native_value is not None
-    coordinator.client.get_dry_mop_remain_time = AsyncMock(return_value=0)
+    sensor.coordinator.client.get_dry_mop_remain_time = AsyncMock(return_value=0)
     await sensor.async_update()
     assert sensor.native_value is None
+    sensor.coordinator.client.get_dry_mop_remain_time = AsyncMock(return_value=99)
+    await sensor.async_update()  # drying over: disarmed, not asked again
+    sensor.coordinator.client.get_dry_mop_remain_time.assert_not_awaited()
+
+
+async def test_mop_sensor_never_wakes_the_robot() -> None:
+    sensor = _mop_sensor(awake=False)
+    sensor.coordinator.data.assumed_dock_task = "dry_mop"
+    sensor._handle_coordinator_update()
+    await sensor.async_update()
+    sensor.coordinator.client.get_dry_mop_remain_time.assert_not_awaited()
+
+
+async def test_refusal_stops_the_reads() -> None:
+    sensor = _mop_sensor(reply=None)
+    sensor.coordinator.data.assumed_dock_task = "dry_mop"
+    sensor._handle_coordinator_update()
+    await sensor.async_update()
+    await sensor.async_update()
+    assert sensor.coordinator.client.get_dry_mop_remain_time.await_count == 1
+
+
+async def test_mop_read_window_ends(monkeypatch) -> None:
+    sensor = _mop_sensor()
+    sensor.coordinator.data.assumed_dock_task = "dry_mop"
+    sensor._handle_coordinator_update()
+    sensor._docked_since -= ds.MOP_DRYING_WINDOW + 1
+    await sensor.async_update()
+    sensor.coordinator.client.get_dry_mop_remain_time.assert_not_awaited()
+
+
+def test_mop_sensor_only_on_confirmed_models() -> None:
+    from custom_components.narwal.const import MOP_DRY_TIME_PRODUCT_KEYS
+
+    coordinator = _coordinator()
+    flow2 = ds.drying_sensors(coordinator, "iSuVlI1If2")
+    assert "iSuVlI1If2" in MOP_DRY_TIME_PRODUCT_KEYS
+    assert any(isinstance(s, ds.NarwalMopDryingEndSensor) for s in flow2)
+    cx7 = ds.drying_sensors(coordinator, "hEA7OEshlx")
+    assert not any(isinstance(s, ds.NarwalMopDryingEndSensor) for s in cx7)
+    assert len(cx7) == 2
 
 
 @pytest.mark.parametrize(
@@ -59,6 +152,7 @@ async def test_mop_sensor_polls_the_robot() -> None:
     [
         (CommandResponse(result_code=0, data={"2": 4519}), 4519),  # Flow 2: "10a723"
         (CommandResponse(result_code=1, data={}), 0),
+        (CommandResponse(result_code=0, data={}), 0),  # empty body: proto3 omits 0
         (CommandResponse(result_code=2, data={}), None),
         (CommandResponse(result_code=0, data={"2": True}), None),
     ],

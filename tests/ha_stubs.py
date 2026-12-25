@@ -249,6 +249,9 @@ def install() -> None:
             self.data = data
 
     ha_storage.Store = _Store  # type: ignore[attr-defined]
+    ha_event = _mod("homeassistant.helpers.event", ha_helpers)
+    ha_event.async_call_later = lambda hass, delay, action: (lambda: None)
+
     ha_ep = _mod("homeassistant.helpers.entity_platform", ha_helpers)
     ha_ep.AddConfigEntryEntitiesCallback = MagicMock  # type: ignore[attr-defined]
     ha_ep.async_get_current_platform = MagicMock()  # type: ignore[attr-defined]

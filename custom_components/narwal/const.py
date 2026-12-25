@@ -146,6 +146,10 @@ def product_keys_for_model(label: str) -> set[str]:
 # added lost a working feature, silently (#81).
 DOCK_LIGHT_PRODUCT_KEYS = product_keys_for_model("Narwal Flow 2")
 
+# ``supply/get_dry_mop_remain_time`` is only confirmed on a Flow 2 (fw
+# v01.10.31.07). Other models get no mop drying sensor, so they are never asked.
+MOP_DRY_TIME_PRODUCT_KEYS = product_keys_for_model("Narwal Flow 2")
+
 
 def is_dock_light_supported(data: dict, options: dict | None = None) -> bool:
     """Return whether this configured model exposes dock ambient lighting."""

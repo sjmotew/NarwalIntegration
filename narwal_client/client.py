@@ -2334,7 +2334,11 @@ class NarwalClient:
         refuses or answers without the field.
         """
         resp = await self.send_command(TOPIC_CMD_GET_DRY_MOP_REMAIN_TIME, timeout=8.0)
-        if resp.result_code not in (0, 1):
+        # The reply carries no result field when it succeeds, so code 0 is the
+        # normal answer; a refusal sets field 1 (e.g. NOT_APPLICABLE). Proto3 also
+        # omits a zero ``remainTime``: with no mop drying the robot answers an empty
+        # body (seen on a Flow 2), so a missing field 2 means 0, not "unknown".
+        if resp.result_code not in (0, CommandResult.SUCCESS):
             return None
         value = resp.data.get("2", 0)
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
