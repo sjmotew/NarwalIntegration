@@ -755,3 +755,49 @@ def test_vision_map_attribute_not_furniture():
     ]
     attrs = NarwalMapCamera._map_card_attributes(static, None, 0, 1.0, 300, 240)
     assert [o["label"] for o in attrs["vision_obstacles"]] == ["unknown", "pet_bowl"]
+
+
+def test_vision_changes_invalidate_frame_even_without_creation_time():
+    state = NarwalState()
+    state.map_display_data = MapDisplayData(robot_x=4.0, robot_y=6.0)
+    camera = _camera(state)
+    camera._schedule_render = MagicMock()
+
+    def refresh(label, x, expect_render):
+        state.map_data = _floor(1, 100, 100)
+        item = {"2": label, "3": {"1": {"1": x, "2": 7.0}}}
+        state.map_data.raw = {"32": {"2": item}} if label else {}
+        camera._schedule_render.reset_mock()
+        camera._handle_coordinator_update()
+        if expect_render:
+            camera._schedule_render.assert_called_once()
+            camera._cache_key = camera._schedule_render.call_args.args[1]
+            camera._cached_image = b"png"
+        else:
+            camera._schedule_render.assert_not_called()
+
+    refresh(None, 0.0, True)
+    refresh(18, 8.0, True)
+    refresh(18, 8.0, False)
+    refresh(18, 9.0, True)
+    refresh(45, 9.0, True)
+    refresh(200, 9.0, True)
+    refresh(None, 0.0, False)
+    refresh(18, 8.0, True)
+    refresh(None, 0.0, True)
+
+
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+@pytest.mark.parametrize("zoom", [1.0, 1.5, 2.0])
+def test_vision_limit_and_grid_are_independent_of_view(rotation, zoom):
+    static = _map_with_dock()
+    items = [
+        {"2": 18, "3": {"1": {"1": 2.5 + i % 20, "2": 4.25 + i // 20}}}
+        for i in range(110)
+    ]
+    static.raw = {"32": {"2": items}}
+    width, height = (240, 300) if rotation in (90, 270) else (300, 240)
+    attrs = NarwalMapCamera._map_card_attributes(static, None, rotation, zoom, width, height)
+    assert [(d["x"], d["y"]) for d in attrs["vision_obstacles"]] == [
+        (0.5 + i % 20, 0.25 + i // 20) for i in range(100)
+    ]
