@@ -30,7 +30,14 @@ from .const import (
     configured_model_name,
     model_label_for_product_key,
 )
-from .narwal_client.const import KNOWN_PRODUCT_KEYS
+from .narwal_client.const import (
+    KNOWN_PRODUCT_KEYS,
+    DustGatheringStatus,
+    RecallStatus,
+    RobotTaskType,
+    SweepStatus,
+    WashAndDryStatus,
+)
 
 # `product_key` is deliberately NOT redacted — it is the single most useful
 # value in this file and identifies a model, not a person. What is redacted
@@ -203,10 +210,35 @@ async def async_get_config_entry_diagnostics(
         # The undecoded field map. Keys are protobuf field numbers as strings.
         # This is what new-model support is actually built from, so it is
         # included whole rather than filtered to fields this build understands.
+        "app_task_labels": _app_task_labels(state.raw_base_status),
         "raw_base_status": _jsonable(state.raw_base_status),
     }
 
     return async_redact_data(diagnostics, TO_REDACT)
+
+
+def _app_task_labels(raw: dict[str, Any]) -> dict[str, str]:
+    """Label fields in the last raw packet, never the normalised WorkingStatus."""
+    task = raw.get("3")
+    if isinstance(task, list):
+        task = task[0] if task else None
+    if not isinstance(task, dict):
+        return {}
+    labels = {}
+    for key, name, enum in (
+        ("1", "task", RobotTaskType),
+        ("4", "sweepStatus", SweepStatus),
+        ("10", "recallStatus", RecallStatus),
+        ("12", "washAndDryStatus", WashAndDryStatus),
+        ("18", "dustGatheringStatus", DustGatheringStatus),
+    ):
+        value = task.get(key)
+        if type(value) is int:
+            try:
+                labels[name] = enum(value).name
+            except ValueError:
+                labels[name] = "UNKNOWN"
+    return labels
 
 
 def _jsonable(value: Any) -> Any:

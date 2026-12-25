@@ -364,10 +364,10 @@ Field 3 sub-fields:
 
 | Sub-field | Meaning |
 |---|---|
-| 3.1 | Working status enum (below) |
+| 3.1 | RobotTaskStatus.task (app task type, not necessarily the physical state) |
 | 3.2 | `1` = paused (overlays the cleaning state) |
 | 3.7 | `1` = returning to dock |
-| 3.10 | Dock sub-state (1 = docked, 2 = docking) |
+| 3.10 | Recall phase (1 = driving home, 2 = parking; 1 also observed seated) |
 | 3.12 | Dock activity (2, 6 observed) |
 | 3.18 | `4` = dust-bag drying on a Flow 2 (§11); `1` on CX7, where it is one of only two sub-fields present |
 
@@ -401,19 +401,32 @@ send the command and let the robot refuse. Everything the predicates were blocki
 `clean/start_clean` with a room-and-mode CleanTask, `supply/recall`, `task/force_end` —
 was accepted by the robot with `SUCCESS` in the same state.
 
-**`WorkingStatus` values are empirical and deliberately do not match the app's compiled
-`TaskType` enum**, whose numbering the field nominally uses. Trust live observation here:
+**Task versus activity.** The app (2.13.90) calls field 3 `RobotTaskStatus`.
+Diagnostics decode `app_task_labels` from the last raw base packet, not from
+the integration's empirical `state.working_status`. A sleeping robot can
+return cached data. Neither the task alone nor a single stale phase proves
+that the robot is moving. See §11 for the CX7 observations.
 
-| Value | Meaning |
-|---|---|
-| 1 | `STANDBY` — idle; also a transition state |
-| 2 | `DOCKED_V2` — on dock (v01.07.23.00+, sub-field 4 = 1 while charging). **On v01.09.10.02 the robot also reports 2 while cleaning off the dock, with sub-field 4 = 3** (#124, #115, two Flow 2 robots); the integration promotes that pair to `CLEANING_V2` at parse time. Sub-field 4 therefore looks like a task kind (1 = charging, 3 = cleaning), with 2 meaning "a task is running" — the one observation that does not fit (status 2 off-dock with no sub-field 4, after a `start_clean` rejected during `wash_mop`) stays not-cleaning. |
-| 4 | `CLEANING` |
-| 5 | `CLEANING_ALT` — observed while the robot was physically stuck |
-| 7 | `REMAPPING` — exploring/rebuilding; camera active |
-| 10 | `DOCKED` |
-| 14 | `CHARGED` — reported before 100%; use battery level for charge state |
-| 19 | `TASK_COMPLETED` — transitional, returning to base |
+| 3.1 | App task | Phase field | Integration interpretation |
+|---|---|---|---|
+| 1 | IDLE | 3.3 | STANDBY; use contact evidence for docking |
+| 2 | SWEEP | 3.4 | DOCKED_V2 by default; ROOM_CLEAN (3) and confirmed off-dock REGION_CLEAN (4) become CLEANING_V2 (#124, #115) |
+| 3 | MOP | 3.5 | CLEANING_V2; not every normalised 3 is a mop task |
+| 4 | SWEEP_THEN_MOP | 3.7 | CLEANING; Flow 2: 9 room mopping, 2 return to wash, 4 auto wash |
+| 5 | SWEEP_AND_MOP | 3.6 | CLEANING_ALT; not a fault code |
+| 7 | BUILD_MAP | 3.9 | REMAPPING |
+| 10 | RECALL | 3.10 | DOCKED legacy code; returning for 1 or 2 with independent off-dock evidence |
+| 14 | WASH_AND_DRY_MOP | 3.12 | CHARGED legacy code; 4 = mop drying on Flow 2, not proof of full charge |
+| 17 | COMPOSITE_CLEAN | 3.17 | CUSTOM_CLEANING |
+| 19 | DUST_GATHERING | 3.18 | TASK_COMPLETED legacy code; 4 = station bag drying, 5 = sterilisation in the app |
+
+The two additional cases (region sweep and standalone recall) require field
+11 = 1 or 47 = 2 **in that packet**, without contrary contact or station
+activity. This preserves the older seated 10/1 and charging 2/1 captures.
+See [Discussion #164](https://github.com/sjmotew/NarwalIntegration/discussions/164)
+and [#142](https://github.com/sjmotew/NarwalIntegration/issues/142).
+3.18 values 2/3 are AUTO_RECALL/SELF_CHECK in the app; the empirical wash
+mapping is unchanged pending matching device traces.
 
 Values 2, 17 and 19 were each discovered when someone's log flooded with an unmapped value.
 **No error value has ever been observed** — a robot fault cannot currently be represented.
