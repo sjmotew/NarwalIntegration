@@ -148,3 +148,36 @@ get_topic_response:
           step: 0.5
           unit_of_measurement: s
           mode: box
+
+get_saved_plans:
+  name: Get saved plans
+  description: Return plans stored locally on the robot.
+  target:
+    entity:
+      integration: narwal
+      domain: vacuum
+
+start_saved_plan:
+  name: Start current saved plan (experimental)
+  description: Only request the plan already selected on the current map. Verify the robot before retrying.
+  target:
+    entity:
+      integration: narwal
+      domain: vacuum
+  fields:
+    plan_id:
+      name: Plan ID
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 2147483647
+          mode: box
+    map_id:
+      name: Map ID
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 2147483647
+          mode: box

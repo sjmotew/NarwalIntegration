@@ -28,6 +28,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 
 from . import NarwalConfigEntry
+from .saved_plans import read_plans, start_confirmed_plan
 from .const import (
     SERVICE_GET_TOPIC_RESPONSE,
     UNVERSIONED_FAN_SPEED_MAP,
@@ -322,6 +323,13 @@ def _status_summary(state: Any) -> str:
     return status.replace("_", " ").title()
 
 
+def _positive_plan_number(value: object) -> int:
+    """Reject booleans and fractions instead of silently picking a different plan."""
+    if type(value) is not int or not 1 <= value <= 2147483647:
+        raise vol.Invalid("Expected a positive integer ID")
+    return value
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: NarwalConfigEntry,
@@ -332,6 +340,16 @@ async def async_setup_entry(
     async_add_entities([NarwalVacuum(coordinator)])
 
     platform = entity_platform.async_get_current_platform()
+    platform.async_register_entity_service(
+        "get_saved_plans", {}, "async_get_saved_plans",
+        supports_response=SupportsResponse.ONLY,
+    )
+    platform.async_register_entity_service(
+        "start_saved_plan",
+        {vol.Required(key): _positive_plan_number
+         for key in ("map_id", "plan_id")},
+        "async_start_saved_plan",
+    )
     platform.async_register_entity_service(
         SERVICE_GET_TOPIC_RESPONSE,
         GET_TOPIC_RESPONSE_SCHEMA,
@@ -849,6 +867,18 @@ class NarwalVacuum(NarwalEntity, RestoreEntity, StateVacuumEntity):
                 "narwal.get_topic_response is the action for reading a topic"
             )
         _raise_if_command_failed(resp, f"command {topic}")
+
+    async def async_get_saved_plans(self) -> ServiceResponse:
+        """Return local plans without activating one."""
+        await self._ensure_awake()
+        async with self.coordinator.dock_action_lock:
+            return {"plans": await read_plans(self.coordinator.client)}
+
+    async def async_start_saved_plan(self, plan_id: int, map_id: int) -> None:
+        """Do not substitute selected rooms or a whole-house clean."""
+        await self._ensure_awake()
+        async with self.coordinator.dock_action_lock:
+            await start_confirmed_plan(self.coordinator, plan_id, map_id)
 
     async def async_get_topic_response(
         self,
