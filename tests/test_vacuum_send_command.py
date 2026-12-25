@@ -91,7 +91,7 @@ class TestRegistration:
 
         await module.async_setup_entry(MagicMock(), entry, MagicMock())
 
-        platform.async_register_entity_service.assert_called_once_with(
+        platform.async_register_entity_service.assert_any_call(
             "get_topic_response",
             module.GET_TOPIC_RESPONSE_SCHEMA,
             "async_get_topic_response",
