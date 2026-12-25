@@ -438,6 +438,7 @@ class NarwalMapCamera(NarwalEntity, Camera):
         if not map_is_drawable(static_map):
             # No map, no frame: do not keep describing the previous one.
             self._map_attributes = {}
+            self._cache_key = ()
             self._cached_rooms = {}
             self.async_write_ha_state()
             return
@@ -461,6 +462,12 @@ class NarwalMapCamera(NarwalEntity, Camera):
             )
         else:
             new_key = (placement, map_options_key, view_options_key)
+
+        # VisionObs can change without a new placement, timestamp or robot pose.
+        # Key only the bounded public projection; keep the base map reusable.
+        if detections := vision_obstacles(static_map):
+            signature = tuple((d["label_id"], d["x"], d["y"]) for d in detections)
+            new_key = (*new_key, signature)
 
         if new_key == self._cache_key and self._cached_image:
             if self._render_task is not None and not self._render_task.done():
