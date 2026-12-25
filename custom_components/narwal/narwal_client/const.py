@@ -97,6 +97,7 @@ TOPIC_CMD_RECALL = "supply/recall"
 TOPIC_CMD_WASH_MOP = "supply/wash_mop"
 TOPIC_CMD_WASH_MOP_BY_ROBOT_STATUS = "supply/wash_mop_by_robot_status"
 TOPIC_CMD_DRY_MOP = "supply/dry_mop"
+TOPIC_CMD_GET_DRY_MOP_REMAIN_TIME = "supply/get_dry_mop_remain_time"  # {2: seconds}
 TOPIC_CMD_DRY_DUST_BAG = "supply/dry_dust_bag"
 TOPIC_CMD_DRY_STATION_BAG = "supply/dry_station_bag"
 TOPIC_CMD_DUST_GATHERING = "supply/dust_gathering"

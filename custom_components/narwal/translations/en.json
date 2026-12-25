@@ -84,6 +84,15 @@
           "fully_charged": "Fully Charged",
           "not_charging": "Not Charging"
         }
+      },
+      "dry_mop_end": {
+        "name": "Mop drying ends"
+      },
+      "dry_dust_bin_end": {
+        "name": "Dust bin drying ends"
+      },
+      "dry_dock_bag_end": {
+        "name": "Dock bag drying ends"
       }
     },
     "binary_sensor": {
