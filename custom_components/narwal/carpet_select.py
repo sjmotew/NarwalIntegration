@@ -38,7 +38,8 @@ class NarwalCarpetHandlingSelect(NarwalEntity, SelectEntity):
 
     The robot keeps this in its own settings; the entity reads it when it is added
     (waking the robot, with retries), after each change, and again on coordinator
-    updates while the robot is awake, at most every ``REFRESH_INTERVAL`` seconds. A per-carpet option in the Narwal app wins over it only
+    updates while the robot is awake, at most every ``REFRESH_INTERVAL`` seconds.
+    A per-carpet option in the Narwal app wins over it only
     while "custom per carpet" is switched on there.
     """
 
