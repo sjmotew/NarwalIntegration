@@ -107,6 +107,9 @@ async def async_set_forbidden_zone(
     map_data = _held_map(entity)
     if zone_id is None:
         zone_id = next_forbidden_zone_id(map_data.forbidden_zones)
+    elif zone_id not in {zone.zone_id for zone in map_data.forbidden_zones}:
+        # The robot treats SET as an upsert and would add a zone under this id.
+        raise HomeAssistantError(f"Narwal map has no forbidden zone {zone_id}")
     operation = forbidden_zone_operation(
         ForbiddenZoneOperation.SET,
         zone_id,

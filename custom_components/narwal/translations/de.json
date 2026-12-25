@@ -362,7 +362,7 @@
         },
         "zone_id": {
           "name": "Zonen-ID",
-          "description": "Ersetzt die Fläche mit dieser ID. Leer lassen für eine neue Fläche."
+          "description": "Ersetzt die vorhandene Fläche mit dieser ID; eine ID, die die Karte nicht kennt, wird abgelehnt. Leer lassen für eine neue Fläche."
         }
       }
     },

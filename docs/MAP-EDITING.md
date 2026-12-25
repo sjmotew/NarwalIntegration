@@ -14,6 +14,17 @@ it afterwards. The protocol is in [PROTOCOL.md §8.1–8.2](PROTOCOL.md#81-map-e
 
 Map edits are refused while the robot is on a task, as in the app.
 
+Behaviour checked on a Flow 2 (firmware v01.10.31.07):
+
+- `set_forbidden_zone` with a `zone_id` replaces that zone's rectangle and blocks. The robot
+  would add a new zone for an id it does not hold, so the action refuses such an id.
+- `avoid` is accepted for every carpet, also one in front of the dock and for all carpets in one
+  call. The robot does not check the dock exit. With an avoided carpet across the exit it leaves
+  the dock, finds no way out, reports the clean as finished (`normal_end`, no error) and docks
+  again. Keep the area in front of the dock free of avoided carpets and forbidden zones.
+- The map camera's `carpets` and `forbidden_zones` attributes follow an edit after the next map
+  refresh, up to about a minute later. The action result is final at once.
+
 ## Where carpets and zones are
 
 The map camera lists them by id, in the same map grid coordinates as `rooms` (see

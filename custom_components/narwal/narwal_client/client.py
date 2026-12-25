@@ -86,12 +86,13 @@ from .map_edit import (
     parse_edit_version,
 )
 from .models import (
-    DOCK_DRYING_TASKS,
+    dock_fields_report_off_dock,
     DOCK_TASK_DRY_DOCK_BAG,
     DOCK_TASK_DRY_DUST_BIN,
     DOCK_TASK_DRY_MOP,
     DOCK_TASK_EMPTY_DUSTBIN,
     DOCK_TASK_KEYS,
+    DOCK_DRYING_TASKS,
     DOCK_TASK_WASH_MOP,
     CommandResponse,
     DeviceInfo,
@@ -99,7 +100,6 @@ from .models import (
     MapData,
     MapDisplayData,
     NarwalState,
-    dock_fields_report_off_dock,
     feature_values,
 )
 from .protocol import (

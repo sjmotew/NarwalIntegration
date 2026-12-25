@@ -370,7 +370,7 @@
         },
         "zone_id": {
           "name": "Zone ID",
-          "description": "Replace the zone with this id. Leave empty to add a new zone."
+          "description": "Replace the existing zone with this id; an id the map does not hold is refused. Leave empty to add a new zone."
         }
       }
     },

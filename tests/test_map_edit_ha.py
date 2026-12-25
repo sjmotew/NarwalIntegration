@@ -84,6 +84,25 @@ class TestActions:
         with pytest.raises(Exception, match="holds no forbidden zone 3"):
             await map_edit_services.async_set_forbidden_zone(entity, [0, 0, 5, 5])
 
+    async def test_replace_unknown_zone_is_refused(self) -> None:
+        # The robot would add a zone under an unknown id instead of refusing it.
+        entity = _entity(_map())
+        entity.coordinator.client.edit_map = AsyncMock()
+        with pytest.raises(Exception, match="no forbidden zone 99"):
+            await map_edit_services.async_set_forbidden_zone(
+                entity, [0, 0, 5, 5], zone_id=99
+            )
+        entity.coordinator.client.edit_map.assert_not_awaited()
+
+    async def test_replace_keeps_the_given_id(self) -> None:
+        entity = _entity(_map())
+        entity.coordinator.client.edit_map = AsyncMock()
+        result = await map_edit_services.async_set_forbidden_zone(
+            entity, [0, 0, 5, 5], "mop", zone_id=2
+        )
+        assert result == {"zone_id": 2}
+        entity.coordinator.client.edit_map.assert_awaited_once()
+
     async def test_delete_unknown_zone_is_refused(self) -> None:
         entity = _entity(_map())
         entity.coordinator.client.edit_map = AsyncMock()
@@ -126,6 +145,52 @@ class TestCarpetSelect:
         await select.async_select_option("avoid")
         assert client.set_carpet_clean_option.await_args.args[0] == 4
         assert select._attr_current_option == "avoid"
+
+    async def test_startup_read_wakes_and_retries(self, monkeypatch) -> None:
+        from custom_components.narwal import carpet_select
+
+        monkeypatch.setattr(carpet_select, "READ_RETRY_DELAYS", (0.0, 0.0, 0.0))
+        select = self._select()
+        client = select.coordinator.client
+        client.robot_awake = False
+        client.wake = AsyncMock(return_value=True)
+        client.get_carpet_clean_option = AsyncMock(side_effect=[TimeoutError(), 2])
+        await select._async_read_option(wake=True)
+        assert client.wake.await_count == 2
+        assert select._attr_current_option == "clean"
+
+    async def test_startup_read_gives_up_quietly(self, monkeypatch) -> None:
+        from custom_components.narwal import carpet_select
+
+        monkeypatch.setattr(carpet_select, "READ_RETRY_DELAYS", (0.0, 0.0))
+        select = self._select()
+        client = select.coordinator.client
+        client.robot_awake = True
+        client.get_carpet_clean_option = AsyncMock(side_effect=TimeoutError())
+        await select._async_read_option(wake=True)
+        assert client.get_carpet_clean_option.await_count == 2
+        assert select._attr_current_option is None
+        assert select._reading is False
+
+    def test_coordinator_update_rereads_only_when_awake_and_due(self, monkeypatch) -> None:
+        from custom_components.narwal import carpet_select
+
+        select = self._select()
+        select.hass = MagicMock()
+        select.hass.async_create_task = MagicMock(side_effect=lambda coro: coro.close())
+        monkeypatch.setattr(
+            carpet_select.NarwalEntity, "_handle_coordinator_update", lambda self: None
+        )
+        client = select.coordinator.client
+        client.robot_awake = False
+        select._handle_coordinator_update()
+        select.hass.async_create_task.assert_not_called()
+        client.robot_awake = True
+        select._handle_coordinator_update()
+        assert select.hass.async_create_task.call_count == 1
+        select._last_read = carpet_select.time.monotonic()
+        select._handle_coordinator_update()
+        assert select.hass.async_create_task.call_count == 1
 
     async def test_refusal_raises(self) -> None:
         select = self._select()
