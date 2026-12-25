@@ -349,8 +349,9 @@ class TestVacuumSupportedFeatures:
         (
             {"3": {"1": 2, "4": 3}, "47": 2, "26": 4},
             {"3": {"1": 2, "4": 3, "14": 1}, "11": 1, "47": 2},
+            {"3": {"1": 2, "4": 4}, "11": 1},
         ),
-        ids=("issue-124", "issue-115"),
+        ids=("issue-124", "issue-115", "region-sweep"),
     )
     def test_status_2_subfield4_cleaning_exposes_stop_and_pause(
         self, payload: dict
@@ -369,6 +370,18 @@ class TestVacuumSupportedFeatures:
         assert features & VacuumEntityFeature.RETURN_HOME
         assert not features & VacuumEntityFeature.START
         assert not features & VacuumEntityFeature.CLEAN_AREA
+
+    @pytest.mark.parametrize("phase", [1, 2])
+    def test_standalone_recall_off_dock(self, phase: int) -> None:
+        state = NarwalState()
+        state.update_from_base_status({"3": {"1": 10, "10": phase}, "11": 1})
+        vac = _make_vacuum(state=state)
+        assert state.is_returning_to_dock
+        assert vac.activity == VacuumActivity.RETURNING
+        assert vac.extra_state_attributes["task_status"] == "returning"
+        assert vac.supported_features & VacuumEntityFeature.STOP
+        assert not vac.supported_features & VacuumEntityFeature.RETURN_HOME
+        assert not vac.supported_features & VacuumEntityFeature.START
 
     def test_active_clean_exposes_active_native_features(self) -> None:
         state = _active_clean_state()

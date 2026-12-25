@@ -192,34 +192,126 @@ class AmbientLightCtrlType(IntEnum):
     PURPLE_LIGHT = 3
 
 
+class RobotTaskType(IntEnum):
+    """App 2.13.90 RobotTaskStatus.task (3.1), not the separate clean request TaskType."""
+
+    UNSPECIFIED = 0
+    IDLE = 1
+    SWEEP = 2
+    MOP = 3
+    SWEEP_THEN_MOP = 4
+    SWEEP_AND_MOP = 5
+    SMART_CLEAN = 6
+    BUILD_MAP = 7
+    PARKING = 8
+    DEPARTURE = 9
+    RECALL = 10
+    NET_CONFIG = 11
+    UPGRADE = 12
+    RELOCALIZATION = 13
+    WASH_AND_DRY_MOP = 14
+    PAIRING = 15
+    UPDATE_MAP = 16
+    COMPOSITE_CLEAN = 17
+    DEBUG = 18
+    DUST_GATHERING = 19
+    DRY_STATION_BAG = 20
+    TELECONTROL = 21
+    MAINTIAN_FLOOR = 22
+    SEARCH_PERSON = 23
+    VIDEO_CRUISE = 24
+    PUMP_TROUBLESHOOTING = 25
+    ROBOT_SEWAGE_BOX_PUMP_TROUBLESHOOTING = 26
+    SEARCH_PET = 27
+    WAITING_COMMAND = 28
+
+
+class SweepStatus(IntEnum):
+    """RobotTaskStatus.sweepStatus (3.4)."""
+
+    UNSPECIFIED = 0
+    RECALL = 1
+    CHARGING = 2
+    ROOM_CLEAN = 3
+    REGION_CLEAN = 4
+    RELOCALIZATION = 5
+    PARKING = 6
+    DEPARTURE = 7
+    SELF_CHECK = 8
+    WAITING_COMMAND = 9
+    AUTO_RECALL = 10
+    MANUAL_RECALL = 11
+    DUST_GATHERING = 12
+    MAP_MATCHING = 13
+    POINT_NAVI = 14
+    TELECONTROL = 15
+    TELECONTROL_CLEAN_DEFAULT = 16
+    UPDATE_MAP = 17
+
+
+class RecallStatus(IntEnum):
+    """RobotTaskStatus.recallStatus (3.10)."""
+
+    UNSPECIFIED = 0
+    BACK_TO_STATION = 1
+    PARKING = 2
+    RELOCALIZATION = 3
+
+
+class WashAndDryStatus(IntEnum):
+    """RobotTaskStatus.washAndDryStatus (3.12)."""
+
+    UNSPECIFIED = 0
+    BACK_TO_STATION = 1
+    PARKING = 2
+    WASH = 3
+    DRY = 4
+    RELOCALIZATION = 5
+    DRY_DUST_BAG = 6
+    WAITING_COMMAND = 7
+    DRY_STATION_BAG = 8
+    HUMIDITY_DETECTION = 9
+
+
+class DustGatheringStatus(IntEnum):
+    """RobotTaskStatus.dustGatheringStatus (3.18)."""
+
+    UNSPECIFIED = 0
+    GATHERING = 1
+    AUTO_RECALL = 2
+    SELF_CHECK = 3
+    DRY_STATION_BAG = 4
+    STATION_BAG_STERILIZATION = 5
+
+
 class WorkingStatus(IntEnum):
-    """Robot working state from robot_base_status field 3 → sub-field 1.
+    """Empirical integration states, NOT the wire task names in RobotTaskType.
 
-    These values are EMPIRICAL and intentionally do NOT match the app's compiled
-    RobotTaskStatus.TaskType enum (sub-field 1's declared type): on this firmware
-    the robot reports e.g. 14=charged where TaskType 14=WASH_AND_DRY_MOP. Trust
-    the live-observed mapping below, not re/ENUMS.md, for this field (and f47).
+    Keep these legacy names for existing callers. Task, phase and physical
+    dock evidence must be read together: e.g. 14/3.12=4 is mop drying on a
+    Flow 2, not a battery reading. A sweep can map to CLEANING_V2 (3) even
+    though its wire task is SWEEP (2), not MOP (3).
 
-    Values confirmed via live WebSocket monitoring:
+    Historical observations and compatibility names:
       1  = STANDBY (idle, transition state between cleaning and docked)
       2  = DOCKED_V2 (on dock; confirmed v01.07.23.00 while charging at 10-36%,
            sub-field 4 = 1). v01.09.10.02 also reports 2 while cleaning OFF the
            dock, with sub-field 4 = 3 — that pair is promoted to CLEANING_V2 at
-           parse time (#124, #115). Sub-field 4 looks like the task kind.
+           parse time (#124, #115). Also used for off-dock zone sweeps (3.4 = 4).
       3  = CLEANING_V2 (active cleaning; observed on newer Flow 2 firmware)
       4  = CLEANING (plan-based start; also stays 4 while returning to dock on older FW)
       5  = CLEANING_ALT (observed live: robot was physically stuck when reporting 5)
       7  = REMAPPING (live 2026-07-09: robot exploring/rebuilding the map; camera
            active — developer/take_picture is accepted in this state)
-      10 = DOCKED (on dock, charging)
-      14 = CHARGED (on dock, fully charged)
+      10 = DOCKED (also used for off-dock recall; see is_returning)
+      14 = CHARGED (dock-side, including mop drying)
       17 = CUSTOM_CLEANING (custom per-room clean; live-validated on Flow 2)
-      19 = TASK_COMPLETED (transitional: scheduled task finished, returning to base)
+      19 = TASK_COMPLETED (return transition or dock-side dust gathering)
 
     Field 3 sub-fields (confirmed live):
       3.2  = 1 means PAUSED (overlay on CLEANING state)
       3.7  = 1 means RETURNING to dock (robot navigating home)
-      3.10 = dock sub-state (1=docked, 2=docking in progress)
+      3.10 = recall phase (1 also reported when docked, 2=parking)
       3.12 = dock activity (values 2, 6 observed when docked)
 
     Not yet confirmed:
