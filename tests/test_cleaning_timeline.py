@@ -57,6 +57,26 @@ def test_bad(data):
         cleaning_timeline(data)
 
 
+@pytest.mark.parametrize(
+    "data",
+    [
+        bytes.fromhex("08 01 10 01"),  # timeline
+        reply(number(1, 1)),  # repeated node
+        reply(msg(1, number(1, 1700000000000000000) + number(3, 1))),  # clean
+        reply(msg(1, number(1, 1700000000000000000) + msg(3, number(2, 1)))),  # zone
+        reply(node(1, 2)) + number(2, 1),  # malformed alongside a valid timeline
+    ],
+)
+def test_wrong_message_wire_type(data):
+    with pytest.raises(ValueError, match="invalid timeline message field"):
+        cleaning_timeline(data)
+
+
+def test_empty_snapshot_and_unknown_fields():
+    assert cleaning_timeline(number(1, 1))["events"] == []
+    assert cleaning_timeline(reply() + number(99, 1))["events"] == []
+
+
 async def test_read_only():
     vac = _vacuum(CommandResponse(raw_payload=reply(node(1, 1))))
     assert (await vac.async_get_cleaning_timeline())["current_room_id"] == 1

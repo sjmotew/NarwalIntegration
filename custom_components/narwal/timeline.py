@@ -12,9 +12,14 @@ def _numbers(data: bytes) -> dict[int, int]:
 
 
 def _messages(data: bytes, field: int) -> list[bytes]:
-    return [
-        v for n, wire, v in _wire_fields(data) if n == field and wire == 2 and isinstance(v, bytes)
-    ]
+    parts = []
+    for n, wire, value in _wire_fields(data):
+        if n != field:
+            continue
+        if wire != 2 or not isinstance(value, bytes):
+            raise ValueError("invalid timeline message field")
+        parts.append(value)
+    return parts
 
 
 def _one(data: bytes, field: int) -> bytes:
