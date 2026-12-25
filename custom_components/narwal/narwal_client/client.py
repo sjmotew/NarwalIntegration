@@ -120,6 +120,75 @@ _DOCK_TASK_FORCE_END_PAYLOADS = {
 }
 
 
+_FORCE_END_RESULT_ENDED = 1
+_FORCE_END_RESULT_NOTHING_TO_END = 2
+
+
+def _read_varint(buf: bytes, pos: int) -> tuple[int, int] | None:
+    """Read a protobuf varint at pos; return (value, next_pos) or None."""
+    value = shift = 0
+    while pos < len(buf):
+        byte = buf[pos]
+        pos += 1
+        value |= (byte & 0x7F) << shift
+        if not byte & 0x80:
+            return value, pos
+        shift += 7
+    return None
+
+
+def _force_end_item_results(raw_payload: bytes) -> list[int]:
+    """Return the per-item results (field 2) of a task/force_end answer.
+
+    The robot answers with one value per item sent: 1 = ended, 2 = nothing to
+    end. Field 2 arrives packed (``12 02 02 02``) or, from a tolerant encoder,
+    as repeated varints (``10 02 10 02``). A malformed payload yields what was
+    read so far.
+    """
+    results: list[int] = []
+    pos = 0
+    while pos < len(raw_payload):
+        tag = _read_varint(raw_payload, pos)
+        if tag is None:
+            break
+        key, pos = tag
+        field_num, wire_type = key >> 3, key & 7
+        if wire_type == 0:
+            item = _read_varint(raw_payload, pos)
+            if item is None:
+                break
+            value, pos = item
+            if field_num == 2:
+                results.append(value)
+        elif wire_type == 2:
+            length = _read_varint(raw_payload, pos)
+            if length is None:
+                break
+            size, pos = length
+            chunk = raw_payload[pos : pos + size]
+            pos += size
+            if field_num == 2:
+                inner = 0
+                while (parsed := _read_varint(chunk, inner)) is not None:
+                    value, inner = parsed
+                    results.append(value)
+        elif wire_type == 1:
+            pos += 8
+        elif wire_type == 5:
+            pos += 4
+        else:
+            break
+    return results
+
+
+def _force_end_ended_nothing(response: CommandResponse) -> bool:
+    """Return true when every item of a force_end answer says "nothing to end"."""
+    results = _force_end_item_results(response.raw_payload)
+    return bool(results) and all(
+        result == _FORCE_END_RESULT_NOTHING_TO_END for result in results
+    )
+
+
 def _accepted_response(response: CommandResponse) -> bool:
     """Return true for response codes that mean the robot accepted a command."""
     return response.accepted
@@ -2080,6 +2149,12 @@ class NarwalClient:
             )
             # Only newly received task evidence can override an accepted stop;
             # a base-status response may leave an old drying timer untouched.
+            if payload is not None and _force_end_ended_nothing(response):
+                # The robot accepted the frame but answered "nothing to end"
+                # for every item: nothing was stopped, so do not clear the
+                # task optimistically or report success.
+                response.result_code = CommandResult.NOT_APPLICABLE
+                return response
             if _accepted_response(response) and not active_task_is_fresh:
                 _apply_accepted_dock_stop(self.state, active_task)
             return response
