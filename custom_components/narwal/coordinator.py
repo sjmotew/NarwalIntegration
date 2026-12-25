@@ -40,6 +40,7 @@ from .dock_tasks import (
     can_stop_dock_task,
     dock_task_blocks_robot_return,
 )
+from .duration_preview import DurationPreview
 from .narwal_client import (
     CleaningRoute,
     CommandResponse,
@@ -567,6 +568,7 @@ class NarwalCoordinator(DataUpdateCoordinator[NarwalState]):
         self._listen_task: asyncio.Task[None] | None = None
         self._fast_poll_remaining = 0
         self._prev_working_status = WorkingStatus.UNKNOWN
+        self.duration_preview = DurationPreview()
         self._clean_session_active = False
         self._map_fetch_pending = False
         # None until the first dropout re-subscribe. time.monotonic() is system
@@ -670,6 +672,8 @@ class NarwalCoordinator(DataUpdateCoordinator[NarwalState]):
         room_settings: Mapping[int, RoomCleanSettings],
     ) -> None:
         """Record effective room profiles for the accepted robot task."""
+        if hasattr(self, "duration_preview"):
+            self.duration_preview.begin(self.client.state, room_settings)
         self.active_clean_setting_overrides = {}
         self._clean_session_active = True
         self.active_clean_work_mode = self.shared_room_clean_work_mode(
@@ -728,6 +732,12 @@ class NarwalCoordinator(DataUpdateCoordinator[NarwalState]):
 
     def _sync_active_clean_context(self, state: NarwalState) -> None:
         """Clear accepted-task metadata once the robot is no longer in a clean context."""
+        if hasattr(self, "duration_preview"):
+            self.duration_preview.observe(
+                state,
+                changed=bool(getattr(self, "active_clean_setting_overrides", {})),
+                active=is_clean_session_context(state),
+            )
         # A robot-side fault can interrupt an accepted clean without ending it.
         # Keep the dispatched profile while commands are blocked so a later
         # recovery can expose only the runtime settings that apply to the task.
