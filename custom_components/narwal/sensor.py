@@ -16,6 +16,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import NarwalConfigEntry
+from .battery_info import BatteryHealthSensor
 from .const import CONF_PRODUCT_KEY, TASK_RESULT_OPTIONS, product_keys_for_model
 from .coordinator import NarwalCoordinator
 from .entity import NarwalDockEntity, NarwalEntity
@@ -149,6 +150,7 @@ async def async_setup_entry(
             for description in SENSOR_DESCRIPTIONS
         )
     ]
+    entities.append(BatteryHealthSensor(coordinator))
     entities.append(NarwalChargingStateSensor(coordinator))
     async_add_entities(entities)
 
