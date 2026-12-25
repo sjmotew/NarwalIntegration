@@ -1698,6 +1698,50 @@ class TestDockTaskCommands:
         assert DOCK_TASK_DRY_DOCK_BAG not in client.state.dock_drying_tasks
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("task", "raw_payload", "ended"),
+        [
+            (DOCK_TASK_DRY_DOCK_BAG, b"\x12\x01\x02", False),
+            (DOCK_TASK_DRY_DUST_BIN, b"\x12\x02\x02\x02", False),
+            (DOCK_TASK_DRY_DOCK_BAG, b"\x12\x01\x01", True),
+            (DOCK_TASK_DRY_DOCK_BAG, b"\x12\x02\x01\x02", True),
+        ],
+    )
+    async def test_scoped_force_end_reads_per_item_result(
+        self, task: str, raw_payload: bytes, ended: bool
+    ) -> None:
+        """Field 2 of the answer is 1 = ended, 2 = nothing to end (#173)."""
+        client = NarwalClient("127.0.0.1")
+        client.state.working_status = WorkingStatus.CHARGED
+        client.state.set_dock_drying_task(
+            task, elapsed=60, target=180, fields=("10", "11")
+        )
+        client.state.dock_presence = 1
+        answer = CommandResponse(result_code=0, raw_payload=raw_payload)
+
+        with patch.object(
+            client, "get_status", new_callable=AsyncMock
+        ) as mock_status, patch.object(
+            client, "send_command", new_callable=AsyncMock
+        ) as mock_send, patch.object(
+            client, "_refresh_after_dock_stop", new_callable=AsyncMock
+        ) as mock_refresh, patch(
+            "narwal_client.client.asyncio.sleep", new_callable=AsyncMock
+        ):
+            mock_status.return_value = self._docked_status_response()
+            mock_send.return_value = answer
+            mock_refresh.return_value = False
+            result = await client.stop_dock_task(task)
+
+        if ended:
+            assert result.accepted
+            assert task not in client.state.dock_drying_tasks
+        else:
+            assert not result.accepted
+            assert result.result_code == CommandResult.NOT_APPLICABLE
+            assert task in client.state.dock_drying_tasks
+
+    @pytest.mark.asyncio
     async def test_stop_dry_station_bag_allows_unmapped_coarse_activity(self) -> None:
         """Typed dock-bag force-end stays safe when coarse station flags are stale."""
         client = NarwalClient("127.0.0.1")
