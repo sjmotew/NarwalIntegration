@@ -10,6 +10,8 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 import tests.ha_stubs
 
 tests.ha_stubs.install()
@@ -21,6 +23,7 @@ from custom_components.narwal.const import (  # noqa: E402
 )
 from custom_components.narwal.diagnostics import (  # noqa: E402
     TO_REDACT,
+    _app_task_labels,
     _device_id_suffix,
     _jsonable,
     _map_summary,
@@ -305,3 +308,38 @@ class TestRawPayloads:
 
     def test_map_summary_handles_a_robot_with_no_map(self) -> None:
         assert _map_summary(None) is None
+
+
+async def test_task_label_uses_raw_packet_not_normalised_state() -> None:
+    raw = {"3": [{"1": 2, "4": 3}]}
+    state = _make_state(working_status=3, raw_base_status=raw)
+    entry = _make_entry_with_runtime(_make_entry(), state)
+    result = await async_get_config_entry_diagnostics(MagicMock(), entry)
+    assert result["app_task_labels"] == {"task": "SWEEP", "sweepStatus": "ROOM_CLEAN"}
+    assert result["state"]["working_status"] == 3
+    assert result["raw_base_status"] == raw
+
+
+@pytest.mark.parametrize(
+    ("code", "label"),
+    [(2, "SWEEP"), (3, "MOP"), (4, "SWEEP_THEN_MOP"), (5, "SWEEP_AND_MOP"),
+     (10, "RECALL"), (14, "WASH_AND_DRY_MOP"), (19, "DUST_GATHERING"), (99, "UNKNOWN")],
+)
+def test_app_task_names(code: int, label: str) -> None:
+    assert _app_task_labels({"3": {"1": code}}) == {"task": label}
+
+
+@pytest.mark.parametrize("phase, name", list(enumerate((
+    "UNSPECIFIED", "GATHERING", "AUTO_RECALL", "SELF_CHECK",
+    "DRY_STATION_BAG", "STATION_BAG_STERILIZATION",
+))))
+def test_dust_gathering_labels(phase: int, name: str) -> None:
+    assert _app_task_labels({"3": {"18": phase}}) == {"dustGatheringStatus": name}
+
+
+def test_mop_drying_capture_and_missing_fields() -> None:
+    assert _app_task_labels({"3": {"1": 14, "12": 4}}) == {
+        "task": "WASH_AND_DRY_MOP", "washAndDryStatus": "DRY"
+    }
+    assert _app_task_labels({"3": []}) == {}
+    assert _app_task_labels({"3": {"1": b"private", "12": True}}) == {}
