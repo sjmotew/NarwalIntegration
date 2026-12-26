@@ -2636,3 +2636,14 @@ class TestSegmentRepairFloorGate:
         await self._restore(vac, stored)
 
         assert vac._mapped_map_ids == frozenset()
+
+
+def test_room_passes_only_during_active_task():
+    state = _active_clean_state()
+    state.update_from_working_status({"5": [{"1": 3, "2": 1}, {"1": 4, "3": 2}]})
+    attrs = _make_vacuum(state=state).extra_state_attributes
+    assert attrs["room_cleaned_times"]["3"]["sweep"] == 1
+    assert attrs["room_cleaned_times"]["4"]["mop"] == 2
+    idle = NarwalState()
+    idle.room_cleaned_times = state.room_cleaned_times
+    assert "room_cleaned_times" not in _make_vacuum(state=idle).extra_state_attributes

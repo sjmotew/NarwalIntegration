@@ -630,6 +630,11 @@ class NarwalVacuum(NarwalEntity, RestoreEntity, StateVacuumEntity):
             attributes["progress"] = state.task_progress_percent
         if active_cleaning_metrics and state.current_room_name:
             attributes["current_room"] = state.current_room_name
+        if active_cleaning_metrics and state.room_cleaned_times:
+            attributes["room_cleaned_times"] = {
+                str(room_id): dict(counts)
+                for room_id, counts in state.room_cleaned_times.items()
+            }
         return attributes
 
     # Timeout for action commands (start/stop/return) — robot may need

@@ -1102,6 +1102,11 @@ class NarwalState:
     # None when robot is idle/docked or field 6 is absent/zero.
     current_room_id: int | None = None
 
+    # Per-room pass counters of the running task (working_status field 5,
+    # repeated RoomCleanedTimes {1 roomId, 2 sweepTimes, 3 mopTimes,
+    # 4 sweepMopSyncTimes, 5 secondCleanTimes}). Not a room completion flag.
+    room_cleaned_times: dict[int, dict[str, int]] = field(default_factory=dict)
+
     # Raw data for fields we haven't fully decoded yet
     raw_base_status: dict[str, Any] = field(default_factory=dict)
     raw_working_status: dict[str, Any] = field(default_factory=dict)
@@ -1594,6 +1599,7 @@ class NarwalState:
         self.task_remaining_time = 0
         self.current_room_id = None
         self.current_room_aux_name = ""
+        self.room_cleaned_times = {}
 
     @staticmethod
     def _task_progress_percent(value: Any) -> int | None:
@@ -1614,6 +1620,33 @@ class NarwalState:
         if 0.0 <= progress_float <= 100.0:
             return round(progress_float)
         return None
+
+    def _update_room_cleaned_times(self, payload: dict[str, Any]) -> bool:
+        """Parse working_status field 5 (repeated RoomCleanedTimes)."""
+        value = payload.get("5")
+        if value is None:
+            return False
+        entries = value if isinstance(value, list) else [value]
+        parsed: dict[int, dict[str, int]] = {}
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            room_id = entry.get("1")
+            if type(room_id) is not int or room_id <= 0:
+                continue
+            parsed[room_id] = {
+                key: max(0, v) if type(v := entry.get(field_no)) is int else 0
+                for key, field_no in (
+                    ("sweep", "2"),
+                    ("mop", "3"),
+                    ("sweep_mop", "4"),
+                    ("second", "5"),
+                )
+            }
+        if parsed or value == []:
+            self.room_cleaned_times = parsed
+            return True
+        return False
 
     def _update_current_room(self, payload: dict[str, Any]) -> None:
         """Parse scalar and nested current-room working-status fields."""
@@ -1650,6 +1683,8 @@ class NarwalState:
         self, candidate: dict[str, Any], reported: dict[str, Any]
     ) -> None:
         """Restore candidate values omitted by a confirming partial packet."""
+        if "room_cleaned_times" not in reported and "room_cleaned_times" in candidate:
+            self.room_cleaned_times = candidate["room_cleaned_times"]
         if "progress" not in reported and "progress" in candidate:
             self.task_progress_percent = candidate["progress"]
         if "remaining" not in reported and "remaining" in candidate:
@@ -1685,6 +1720,8 @@ class NarwalState:
         """
         self.raw_working_status = decoded
         reported_task_details: dict[str, Any] = {}
+        if self._update_room_cleaned_times(decoded):
+            reported_task_details["room_cleaned_times"] = self.room_cleaned_times
         previous_task_metrics: dict[str, Any] = {
             "area": self.cleaning_area,
             "elapsed": self.cleaning_time,
@@ -1866,7 +1903,11 @@ class NarwalState:
                         for key, value in reported_task_details.items():
                             if key in {"room_id", "room_name"}:
                                 continue
-                            pending_candidate.setdefault(key, value)
+                            if key == "room_cleaned_times":
+                                # A snapshot replaces prior counts, unlike baseline metrics.
+                                pending_candidate[key] = value
+                            else:
+                                pending_candidate.setdefault(key, value)
             else:
                 self.pending_active_working_status = None
                 self.pending_active_working_status_time = 0.0
