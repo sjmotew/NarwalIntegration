@@ -89,6 +89,7 @@ from .models import (
     MapDisplayData,
     NarwalState,
     feature_values,
+    off_dock_task,
 )
 from .protocol import (
     PROTOBUF_FIELD5_TAG,
@@ -477,6 +478,7 @@ class NarwalClient:
         if (
             self.state.has_recent_active_working_status
             and status in _STALE_DOCK_BASE_STATUSES
+            and off_dock_task(decoded) is None
         ):
             terminal_dock_status = status in {
                 WorkingStatus.DOCKED,
