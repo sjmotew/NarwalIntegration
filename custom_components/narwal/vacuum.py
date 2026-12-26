@@ -30,6 +30,8 @@ from homeassistant.helpers.restore_state import ExtraStoredData, RestoreEntity
 from . import NarwalConfigEntry
 from .const import (
     SERVICE_GET_TOPIC_RESPONSE,
+    SERVICE_GO_TO_POINT,
+    SERVICE_STOP_GO_TO_POINT,
     UNVERSIONED_FAN_SPEED_MAP,
     fan_speed_label_map_for,
     fan_speed_list_for,
@@ -64,6 +66,9 @@ from .narwal_client import (
 from .narwal_client.const import (
     ACTIVE_CLEANING_STATUSES,
     COMMAND_RESPONSE_TIMEOUT,
+    POINT_NAVI_EXPLORE_HIGH,
+    POINT_NAVI_EXPLORE_LOW,
+    POINT_NAVI_EXPLORE_MID,
     TOPIC_CMD_ACTIVE_ROBOT,
     TOPIC_CMD_AMBIENT_LIGHT_CTRL,
     TOPIC_CMD_CANCEL,
@@ -78,6 +83,7 @@ from .narwal_client.const import (
     TOPIC_CMD_NOTIFY_APP_EVENT,
     TOPIC_CMD_PAUSE,
     TOPIC_CMD_PLAN_START,
+    TOPIC_CMD_POINT_NAVI,
     TOPIC_CMD_RECALL,
     TOPIC_CMD_RESUME,
     TOPIC_CMD_SET_FAN_LEVEL,
@@ -125,6 +131,7 @@ _NATIVE_TOPICS: dict[str, str] = {
     TOPIC_CMD_SET_FAN_LEVEL: "vacuum.set_fan_speed",
     TOPIC_CMD_SET_MOP_HUMIDITY: "the Mopping humidity select",
     TOPIC_CMD_AMBIENT_LIGHT_CTRL: "the Dock light entity",
+    TOPIC_CMD_POINT_NAVI: "narwal.go_to_point",
 }
 # The integration's wake burst and topic subscription. A raw copy can end the
 # subscription without the client knowing, so status updates stop (#73).
@@ -140,6 +147,18 @@ ATTR_TIMEOUT = "timeout"
 
 # Types only; _parse_raw_request does the real checks for both actions, so
 # vacuum.send_command and narwal.get_topic_response reject the same input.
+GO_TO_POINT_EXPLORE_OPTIONS = {
+    "low": POINT_NAVI_EXPLORE_LOW,
+    "mid": POINT_NAVI_EXPLORE_MID,
+    "high": POINT_NAVI_EXPLORE_HIGH,
+}
+
+GO_TO_POINT_SCHEMA = {
+    vol.Required("x"): vol.Any(int, float),
+    vol.Required("y"): vol.Any(int, float),
+    vol.Optional("explore", default="high"): vol.In(list(GO_TO_POINT_EXPLORE_OPTIONS)),
+}
+
 GET_TOPIC_RESPONSE_SCHEMA = {
     vol.Required(ATTR_TOPIC): cv.string,
     vol.Optional(ATTR_PAYLOAD_HEX): cv.string,
@@ -337,6 +356,16 @@ async def async_setup_entry(
         GET_TOPIC_RESPONSE_SCHEMA,
         "async_get_topic_response",
         supports_response=SupportsResponse.ONLY,
+    )
+    platform.async_register_entity_service(
+        SERVICE_GO_TO_POINT,
+        GO_TO_POINT_SCHEMA,
+        "async_go_to_point",
+    )
+    platform.async_register_entity_service(
+        SERVICE_STOP_GO_TO_POINT,
+        None,
+        "async_stop_go_to_point",
     )
 
 
@@ -849,6 +878,44 @@ class NarwalVacuum(NarwalEntity, RestoreEntity, StateVacuumEntity):
                 "narwal.get_topic_response is the action for reading a topic"
             )
         _raise_if_command_failed(resp, f"command {topic}")
+
+    async def async_go_to_point(self, x: float, y: float, explore: str = "high") -> None:
+        """Drive to a map point, like tapping the map in the app's video view.
+
+        ``x``/``y`` are map units, the frame of the camera's ``rooms`` polygons
+        and the robot pose. The app only offers this on robots that
+        report video streaming, so the action does the same.
+        """
+        client = self.coordinator.client
+        async with self.coordinator.dock_action_lock:
+            await self._ensure_awake()
+            try:
+                supported = await client.supports_point_navigation()
+            except (NarwalCommandError, NarwalConnectionError) as err:
+                raise HomeAssistantError(
+                    f"Narwal go to point: feature list unavailable: {err}"
+                ) from err
+            if not supported:
+                raise HomeAssistantError(
+                    "Narwal go to point: this robot does not offer it in the app"
+                )
+            if not await self.coordinator.async_refresh_action_status():
+                raise HomeAssistantError("Narwal status could not be refreshed")
+            try:
+                resp = await client.go_to_point(
+                    float(x), float(y), explore_mode=GO_TO_POINT_EXPLORE_OPTIONS[explore]
+                )
+            except (ValueError, NarwalCommandError, NarwalConnectionError) as err:
+                raise HomeAssistantError(f"Narwal go to point: {err}") from err
+        _LOGGER.info("Go-to-point response: code=%s (%s, %s)", resp.result_code, x, y)
+        _raise_if_command_failed(resp, "go to point")
+
+    async def async_stop_go_to_point(self) -> None:
+        """End a go-to-point trip; the robot stops where it is."""
+        async with self.coordinator.dock_action_lock:
+            await self._ensure_awake()
+            resp = await self.coordinator.client.stop_point_navigation()
+        _raise_if_command_failed(resp, "stop go to point")
 
     async def async_get_topic_response(
         self,

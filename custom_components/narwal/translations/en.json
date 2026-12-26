@@ -284,6 +284,13 @@
         "standard": "Standard",
         "meticulous": "Meticulous"
       }
+    },
+    "go_to_point_explore": {
+      "options": {
+        "low": "Low",
+        "mid": "Medium",
+        "high": "High"
+      }
     }
   },
   "services": {
@@ -340,6 +347,28 @@
           "description": "Seconds to wait for the reply."
         }
       }
+    },
+    "go_to_point": {
+      "name": "Go to point",
+      "description": "Drive the robot to one point of the active map, like tapping the map in the Narwal app's video view. Only on robots whose app offers it.",
+      "fields": {
+        "x": {
+          "name": "X",
+          "description": "X in map units, the frame of the map camera's rooms polygons and the robot position."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Y in map units."
+        },
+        "explore": {
+          "name": "Explore",
+          "description": "How far the robot may explore unknown space on the way (the app's explore mode)."
+        }
+      }
+    },
+    "stop_go_to_point": {
+      "name": "Stop go to point",
+      "description": "End a go-to-point trip. The robot stops where it is; use vacuum.return_to_base to send it home."
     }
   }
 }

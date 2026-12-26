@@ -90,6 +90,7 @@ TOPIC_CMD_PAUSE = "task/pause"
 TOPIC_CMD_RESUME = "task/resume"
 TOPIC_CMD_FORCE_END = "task/force_end"
 TOPIC_CMD_CANCEL = "task/cancel"
+TOPIC_CMD_POINT_NAVI = "telecontrol/point_navi"
 
 # Supply/dock
 TOPIC_CMD_AMBIENT_LIGHT_CTRL = "supply/ambient_light_ctrl"
@@ -378,3 +379,20 @@ class WorkingStatusField(IntEnum):
     AREA = 2  # coveredArea (float32) — m²
     ELAPSED_TIME = 3  # timeConsuming — session elapsed seconds
     REMAINING_TIME = 4  # remainedTime — seconds
+
+
+# Go to point (telecontrol/point_navi, app 2.13.90 NRPitaVideoMapController).
+# The app offers it on the live-video map: GetFeatureList field 54
+# supportVideoStreaming or field 62 supportAgoraVideoStreaming.
+POINT_NAVI_FEATURE_FIELDS = (54, 62)
+# PointNavi_Request_ExploreMode
+POINT_NAVI_EXPLORE_LOW = 0
+POINT_NAVI_EXPLORE_MID = 1
+POINT_NAVI_EXPLORE_HIGH = 2
+POINT_NAVI_EXPLORE_MODES = (
+    POINT_NAVI_EXPLORE_LOW,
+    POINT_NAVI_EXPLORE_MID,
+    POINT_NAVI_EXPLORE_HIGH,
+)
+# CancelTaskType.CANCEL_TASK_TYPE_NAVI, sent by the app to end the trip.
+CANCEL_TASK_TYPE_NAVI = 3

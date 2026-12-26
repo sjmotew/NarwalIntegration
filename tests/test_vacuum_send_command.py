@@ -91,7 +91,7 @@ class TestRegistration:
 
         await module.async_setup_entry(MagicMock(), entry, MagicMock())
 
-        platform.async_register_entity_service.assert_called_once_with(
+        platform.async_register_entity_service.assert_any_call(
             "get_topic_response",
             module.GET_TOPIC_RESPONSE_SCHEMA,
             "async_get_topic_response",
@@ -293,6 +293,7 @@ _NATIVE_TOPICS = [
     ("clean/set_fan_level", "vacuum.set_fan_speed"),
     ("clean/set_mop_humidity", "the Mopping humidity select"),
     ("supply/ambient_light_ctrl", "the Dock light entity"),
+    ("telecontrol/point_navi", "narwal.go_to_point"),
 ]
 
 
