@@ -401,9 +401,12 @@ class TestCalibrationPoints:
             {"x": 60.0, "y": 0.0},
             {"x": 0.0, "y": 40.0},
         ]
-        assert points[0]["map"] == {"x": 1.5, "y": 118.5}
-        assert points[1]["map"] == {"x": 181.5, "y": 118.5}
-        assert points[2]["map"] == {"x": 1.5, "y": -1.5}
+        half = MAP_RENDER_SCALE / 2
+        assert points[0]["map"] == {"x": half, "y": 40 * MAP_RENDER_SCALE - half}
+        assert points[1]["map"] == {
+            "x": 60 * MAP_RENDER_SCALE + half, "y": 40 * MAP_RENDER_SCALE - half}
+        assert points[2]["map"] == {"x": half, "y": -half,
+        }
 
     def test_matches_drawn_robot_for_every_view(self) -> None:
         """For each rotation and zoom the calibrated point is the drawn robot."""
@@ -562,3 +565,19 @@ class TestRoomOutlines:
         assert room_outlines(compressed, 0, 4) == {}
         assert room_outlines(compressed, 4, 0) == {}
         assert room_outlines(compressed, 4, 4, room_ids=set()) == {}
+
+
+def test_smoothing_preserves_interiors_and_alpha():
+    from PIL import Image
+
+    from narwal_client.map_renderer import _smooth_floor
+
+    grid = Image.new("RGBA", (20, 20))
+    for y in range(20):
+        for x in range(y):
+            grid.putpixel((x, y), (255, 255, 255, 255))
+    out = _smooth_floor(grid, 5)
+    assert out.size == (100, 100)
+    assert out.getpixel((10, 90)) == (255, 255, 255, 255)
+    assert out.getpixel((90, 10))[3] == 0
+    assert len(out.getchannel("A").getcolors()) > 2
