@@ -156,7 +156,7 @@ GO_TO_POINT_EXPLORE_OPTIONS = {
 GO_TO_POINT_SCHEMA = {
     vol.Required("x"): vol.Any(int, float),
     vol.Required("y"): vol.Any(int, float),
-    vol.Optional("explore", default="low"): vol.In(list(GO_TO_POINT_EXPLORE_OPTIONS)),
+    vol.Optional("explore", default="high"): vol.In(list(GO_TO_POINT_EXPLORE_OPTIONS)),
 }
 
 GET_TOPIC_RESPONSE_SCHEMA = {
@@ -879,7 +879,7 @@ class NarwalVacuum(NarwalEntity, RestoreEntity, StateVacuumEntity):
             )
         _raise_if_command_failed(resp, f"command {topic}")
 
-    async def async_go_to_point(self, x: float, y: float, explore: str = "low") -> None:
+    async def async_go_to_point(self, x: float, y: float, explore: str = "high") -> None:
         """Drive to a map point, like tapping the map in the app's video view.
 
         ``x``/``y`` are map units, the frame of the camera's ``rooms`` polygons

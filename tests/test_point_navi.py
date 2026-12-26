@@ -39,10 +39,10 @@ def _client(working_status: WorkingStatus = WorkingStatus.DOCKED) -> NarwalClien
 def test_payload_matches_the_app_request() -> None:
     """points[0] = PoseData{location{x, y}, theta 0}, avoidCarpetMask 0, exploreMode."""
     decoded, typedef = blackboxprotobuf.decode_message(
-        _build_point_navi_payload(70.5, 190.25, POINT_NAVI_EXPLORE_HIGH)
+        _build_point_navi_payload(70.5, 190.25, POINT_NAVI_EXPLORE_LOW)
     )
     assert decoded["2"] == 0
-    assert decoded["4"] == POINT_NAVI_EXPLORE_HIGH
+    assert decoded["4"] == POINT_NAVI_EXPLORE_LOW
     pose = decoded["5"]
     # Point.x/y and theta are float fields (fixed32), not doubles.
     assert typedef["5"]["message_typedef"]["1"]["message_typedef"]["1"]["type"] == "fixed32"
@@ -61,7 +61,7 @@ async def test_go_to_point_sends_point_navi_when_idle() -> None:
     payload = client.send_command.await_args.kwargs["payload"]
     assert topic == TOPIC_CMD_POINT_NAVI
     decoded, _ = blackboxprotobuf.decode_message(payload)
-    assert decoded["4"] == POINT_NAVI_EXPLORE_LOW
+    assert decoded["4"] == POINT_NAVI_EXPLORE_HIGH  # the app's value
 
 
 @pytest.mark.asyncio

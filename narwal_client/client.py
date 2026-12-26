@@ -29,7 +29,7 @@ from .const import (
     KEEPALIVE_INTERVAL,
     KNOWN_PRODUCT_KEYS,
     LATE_RESPONSE_GRACE,
-    POINT_NAVI_EXPLORE_LOW,
+    POINT_NAVI_EXPLORE_HIGH,
     POINT_NAVI_EXPLORE_MODES,
     POINT_NAVI_FEATURE_FIELDS,
     RECONNECT_BACKOFF_FACTOR,
@@ -1970,14 +1970,15 @@ class NarwalClient:
         x: float,
         y: float,
         *,
-        explore_mode: int = POINT_NAVI_EXPLORE_LOW,
+        explore_mode: int = POINT_NAVI_EXPLORE_HIGH,
     ) -> CommandResponse:
         """Drive to one point of the active map (telecontrol/point_navi).
 
         Coordinates are native map units, the same frame as the robot pose in
         display_map and the room polygons. The payload is
         the app's: PointNavi_Request{points: [PoseData{location, theta: 0}],
-        avoidCarpetMask: 0, exploreMode}. The robot leaves the dock on its own.
+        avoidCarpetMask: 0, exploreMode}. The app always sends exploreMode
+        HIGH (ArrivalToPoint is built with 2), so that is the default.
         """
         if explore_mode not in POINT_NAVI_EXPLORE_MODES:
             raise ValueError(f"Unknown explore mode {explore_mode}")

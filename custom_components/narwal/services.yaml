@@ -182,7 +182,7 @@ go_to_point:
     explore:
       name: Explore
       description: How far the robot may explore unknown space on the way (the app's explore mode).
-      default: low
+      default: high
       selector:
         select:
           translation_key: go_to_point_explore
