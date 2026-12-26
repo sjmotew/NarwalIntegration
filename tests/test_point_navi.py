@@ -282,3 +282,13 @@ async def test_rejected_point_keeps_the_held_map() -> None:
         await client.go_to_point(50.0, 50.0)
     assert client.state.map_data is held
     client.send_command.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_go_to_point_refused_while_returning_after_a_clean() -> None:
+    """Status 19 without dock presence is the return after a clean."""
+    client = _client(WorkingStatus.TASK_COMPLETED)
+    assert not client.state.has_current_dock_presence_signal
+    resp = await client.go_to_point(50.0, 100.0)
+    assert resp.result_code == CommandResult.NOT_APPLICABLE
+    client.send_command.assert_not_awaited()

@@ -2012,6 +2012,12 @@ class NarwalClient:
             or state.has_assumed_robot_clean
             or state.has_paused_clean_task_context
             or state.working_status in ACTIVE_CLEANING_STATUSES
+            # Status 19 off the dock is the return after a clean (as in
+            # _clean_session_context); is_returning does not cover it.
+            or (
+                state.working_status == WorkingStatus.TASK_COMPLETED
+                and not state.has_current_dock_presence_signal
+            )
         )
 
     def _point_navi_quiet(self) -> bool:
