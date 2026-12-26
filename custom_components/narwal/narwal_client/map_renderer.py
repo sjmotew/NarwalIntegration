@@ -130,7 +130,13 @@ def _load_font(image_font: object, size: int):
             return image_font.truetype(path, size)
         except OSError:
             continue
-    return image_font.load_default()
+    # No system font (the Home Assistant container ships none). Pillow >= 10.1
+    # has a scalable built-in font; older Pillow only has the ~11 px bitmap
+    # font, whose load_default() takes no size and ignores the one asked for.
+    try:
+        return image_font.load_default(size)
+    except TypeError:
+        return image_font.load_default()
 
 
 def _grid_to_pixel(value: float, scale: float) -> float:
