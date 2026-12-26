@@ -78,7 +78,8 @@ MAP_SWITCHES: tuple[NarwalMapSwitchEntityDescription, ...] = (
         key=CONF_SHOW_FURNITURE_LABELS,
         translation_key=CONF_SHOW_FURNITURE_LABELS,
         default=MAP_OPTION_DEFAULTS[CONF_SHOW_FURNITURE_LABELS],
-    ),    NarwalMapSwitchEntityDescription(
+    ),
+    NarwalMapSwitchEntityDescription(
         key=CONF_MAP_APP_STYLE,
         translation_key=CONF_MAP_APP_STYLE,
         default=MAP_OPTION_DEFAULTS[CONF_MAP_APP_STYLE],

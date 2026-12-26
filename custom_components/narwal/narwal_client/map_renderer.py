@@ -150,9 +150,9 @@ def _load_font(image_font: object, size: int):
             return image_font.truetype(path, size)
         except OSError:
             continue
-    # No system font (the Home Assistant container ships none): Pillow >= 10.1 has a
-    # scalable built-in font. Older Pillow only has the ~11 px bitmap font, which
-    # ignores the size and made labels unreadably small.
+    # No system font (the Home Assistant container ships none). Pillow >= 10.1
+    # has a scalable built-in font; older Pillow only has the ~11 px bitmap
+    # font, whose load_default() takes no size and ignores the one asked for.
     try:
         return image_font.load_default(size)
     except TypeError:
@@ -912,7 +912,6 @@ def _draw_robot(
     draw.polygon(notch, fill=(255, 255, 255, 235))
 
 
-
 def _app_style_colors(
     pixels: list[int], width: int, height: int
 ) -> list[tuple[int, int, int, int]]:
@@ -961,9 +960,16 @@ def _app_style_colors(
     return out
 
 
-def _draw_app_carpets(draw, carpets, origin_x: int, origin_y: int,
-                      height: int, scale: int, img) -> None:
-    """Dot each carpet's outline area, as the app marks carpets."""
+def _draw_app_carpets(
+    draw, carpets, origin_x: int, origin_y: int, height: int, scale: int, img
+) -> None:
+    """Dot the area inside each carpet's outline, as the app marks carpets.
+
+    Dots are masked to the polygon, so an angled runner or an L-shaped carpet
+    does not dot the floor and walls inside its bounding box.
+    """
+    from PIL import Image, ImageDraw
+
     for carpet in carpets or []:
         points = [
             (
@@ -972,14 +978,19 @@ def _draw_app_carpets(draw, carpets, origin_x: int, origin_y: int,
             )
             for x, y in carpet.polygon
         ]
-        if len(points) < 2:
+        if len(points) < 3:
             continue
         xs = [p[0] for p in points]
         ys = [p[1] for p in points]
+        mask = Image.new("1", img.size, 0)
+        ImageDraw.Draw(mask).polygon(points, fill=1)
+        inside = mask.load()
         step = max(4, 2 * scale)
         radius = max(1, scale // 3)
-        for px_ in range(min(xs), max(xs) + 1, step):
-            for py_ in range(min(ys), max(ys) + 1, step):
+        for px_ in range(max(0, min(xs)), min(img.width - 1, max(xs)) + 1, step):
+            for py_ in range(max(0, min(ys)), min(img.height - 1, max(ys)) + 1, step):
+                if not inside[px_, py_]:
+                    continue
                 draw.ellipse(
                     [px_ - radius, py_ - radius, px_ + radius, py_ + radius],
                     fill=APP_CARPET_DOT,
@@ -997,7 +1008,10 @@ def render_map_png(
     dock_y: float | None = None,
     room_names: dict[int, str] | None = None,
 ) -> bytes:
-    """Render decompressed map data as a PNG image.
+    """Render decompressed map data as a PNG image (classic style only).
+
+    The camera does not use this one-shot renderer; it draws with
+    render_base_map + render_overlay, which carry the app style.
 
     Decodes the protobuf-packed varint pixel data and renders each pixel:
       - Value 0: unknown/outside (dark gray)
@@ -1260,7 +1274,6 @@ def render_base_map(
             (width * scale, height * scale),
             getattr(Image, "Resampling", Image).NEAREST,
         )
-    img.info["narwal_app_style"] = app_style
     draw = ImageDraw.Draw(img)
 
     if app_style and carpets:
@@ -1356,6 +1369,7 @@ def render_overlay(
     room_labels: list[tuple[str, float, float]] | None = None,
     dock_x: float | None = None,
     dock_y: float | None = None,
+    app_style: bool = False,
 ) -> bytes:
     """Draw robot position and trail on a copy of the cached base map.
 
@@ -1371,11 +1385,12 @@ def render_overlay(
         room_labels: Room label centre points in grid coordinates.
         dock_x: Dock X position in grid coordinates.
         dock_y: Dock Y position in grid coordinates.
+        app_style: Draw labels in the app style; pass the style the base image
+            was rendered in.
 
     Returns:
         PNG bytes of the composited image.
     """
-    app_style = bool(getattr(base_img, "info", {}).get("narwal_app_style"))
     from PIL import ImageDraw, ImageFont
 
     img = base_img.copy()

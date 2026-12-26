@@ -395,6 +395,7 @@ class NarwalMapCamera(NarwalEntity, Camera):
         map_zoom: float,
         room_label_points: list[tuple[str, float, float]],
         rooms: dict[int, dict[str, Any]] | None = None,
+        app_style: bool = False,
     ) -> tuple[bytes | None, dict[str, Any]]:
         """Render a frame and describe it for map cards (executor thread).
 
@@ -414,6 +415,7 @@ class NarwalMapCamera(NarwalEntity, Camera):
             map_zoom,
             room_label_points,
             trail_points,
+            app_style,
         )
         if not png_bytes:
             return png_bytes, {}
@@ -443,6 +445,7 @@ class NarwalMapCamera(NarwalEntity, Camera):
         map_zoom: float,
         room_label_points: list[tuple[str, float, float]],
         trail_points: list[tuple[float, float]] | None = None,
+        app_style: bool = False,
     ) -> bytes | None:
         """Render dynamic map overlays in an executor thread."""
         from .narwal_client.map_renderer import render_overlay
@@ -479,6 +482,7 @@ class NarwalMapCamera(NarwalEntity, Camera):
             room_label_points,
             static_map.dock_x,
             static_map.dock_y,
+            app_style=app_style,
         )
 
     @callback
@@ -660,6 +664,8 @@ class NarwalMapCamera(NarwalEntity, Camera):
                 self._map_zoom(),
                 self._room_label_points,
                 self._cached_rooms,
+                # The style the cached base image was drawn in.
+                self._base_map_options_key[3],
             )
 
             if png_bytes:

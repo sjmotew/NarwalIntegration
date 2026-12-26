@@ -49,3 +49,51 @@ def test_labels_stay_readable_without_system_fonts(monkeypatch) -> None:
     font = renderer._load_font(ImageFont, 30)
     bbox = font.getbbox("Kitchen")
     assert bbox[3] - bbox[1] >= 15
+
+
+def _carpet_dots(polygon):
+    from PIL import Image, ImageDraw
+
+    from narwal_client.map_edit import CarpetInfo
+    from narwal_client.map_renderer import APP_CARPET_DOT, _draw_app_carpets
+
+    img = Image.new("RGB", (60, 60), (255, 255, 255))
+    carpet = CarpetInfo(carpet_id=1, polygon=tuple(polygon))
+    # origin 0, height 20, scale 3: cell (x, y) maps to pixel (3x, 3(19 - y)).
+    _draw_app_carpets(ImageDraw.Draw(img), [carpet], 0, 0, 20, 3, img)
+    px = img.load()
+    return {
+        (x, y) for x in range(60) for y in range(60) if px[x, y] == APP_CARPET_DOT
+    }
+
+
+def test_carpet_dots_stay_inside_an_l_shaped_outline() -> None:
+    """The bounding box's empty corner of an L-shaped carpet gets no dots."""
+    # L: 0..10 wide at the bottom (y 0..4), 0..4 wide up to y 10.
+    dots = _carpet_dots([(0, 0), (10, 0), (10, 4), (4, 4), (4, 10), (0, 10)])
+    assert dots
+    # The missing corner (x 5..10, y 5..10) is pixels x 15..30, y 27..42.
+    corner = {(x, y) for x, y in dots if 16 <= x <= 29 and 28 <= y <= 41}
+    assert not corner
+    # Both arms are dotted.
+    assert any(x <= 12 and y <= 30 for x, y in dots)  # upright arm
+    assert any(x >= 18 and y >= 46 for x, y in dots)  # bottom arm
+
+
+def test_degenerate_carpet_draws_nothing() -> None:
+    assert not _carpet_dots([(1, 1), (5, 5)])
+
+
+def test_overlay_style_is_an_explicit_argument() -> None:
+    """The overlay no longer reads the style from hidden PIL image info."""
+    import inspect
+
+    from narwal_client.map_renderer import render_base_map, render_overlay
+
+    assert inspect.signature(render_overlay).parameters["app_style"].default is False
+    import zlib
+
+    width = height = 4
+    raw = b"".join(bytes([0x80, 0x02]) for _ in range(width * height))
+    base = render_base_map(zlib.compress(raw), width, height, app_style=True)
+    assert "narwal_app_style" not in base.info
