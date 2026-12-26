@@ -346,11 +346,11 @@
       "fields": {
         "x": {
           "name": "X",
-          "description": "X in Karteneinheiten, wie die Raum-Polygone der Kartenkamera und die Roboterposition."
+          "description": "X in Kartenraster-Einheiten, wie die Raum-Polygone und vacuum_position der Kartenkamera (Kartenursprung bereits abgezogen)."
         },
         "y": {
           "name": "Y",
-          "description": "Y in Karteneinheiten."
+          "description": "Y in Kartenraster-Einheiten, gleiches Bezugssystem wie X."
         },
         "explore": {
           "name": "Erkunden",

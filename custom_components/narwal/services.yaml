@@ -159,7 +159,7 @@ go_to_point:
   fields:
     x:
       name: X
-      description: X in map units, the frame of the map camera's rooms polygons and the robot position.
+      description: X in map grid units, as in the map camera's rooms polygons and vacuum_position (map origin already subtracted).
       required: true
       example: 70
       selector:
@@ -170,7 +170,7 @@ go_to_point:
           mode: box
     y:
       name: Y
-      description: Y in map units.
+      description: Y in map grid units, same frame as X.
       required: true
       example: 190
       selector:

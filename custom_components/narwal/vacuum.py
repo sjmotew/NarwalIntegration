@@ -886,9 +886,10 @@ class NarwalVacuum(NarwalEntity, RestoreEntity, StateVacuumEntity):
     async def async_go_to_point(self, x: float, y: float, explore: str = "high") -> None:
         """Drive to a map point, like tapping the map in the app's video view.
 
-        ``x``/``y`` are map units, the frame of the camera's ``rooms`` polygons
-        and the robot pose. The app only offers this on robots that
-        report video streaming, so the action does the same.
+        ``x``/``y`` are map grid units, the frame of the camera's ``rooms``
+        polygons and ``vacuum_position``; the client adds the map origin.
+        The app only offers this on robots that report video streaming, so
+        the action does the same.
         """
         client = self.coordinator.client
         async with self.coordinator.dock_action_lock:
