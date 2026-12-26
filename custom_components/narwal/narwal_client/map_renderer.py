@@ -107,7 +107,7 @@ COLOR_UNKNOWN = (0, 0, 0, 0)         # outside map / unmapped, transparent
 COLOR_UNASSIGNED_FLOOR = (200, 200, 200)  # floor not assigned to a room
 COLOR_UNASSIGNED_OBSTACLE = (80, 80, 80)  # obstacle not in a room
 COLOR_FALLBACK = (180, 180, 180)     # unknown room ID
-MAP_RENDER_SCALE = 3
+MAP_RENDER_SCALE = 5
 ROOM_LABEL_FONT_SCALE = 10
 OBSTACLE_LABEL_FONT_SCALE = 6
 _MIN_HOLE_AREA = 3.5
@@ -1039,6 +1039,35 @@ def render_map_png(
     return buf.getvalue()
 
 
+def _smooth_floor(image, scale: int):
+    """Antialias region edges without blurring the labels or changing grid geometry."""
+    from PIL import Image
+
+    size = (image.width * scale, image.height * scale)
+    # Bound supersampling memory and work on unusually large or busy maps.
+    colors = image.getcolors(24)
+    if not colors or size[0] * size[1] > 1_500_000:
+        return image.resize(size, Image.Resampling.NEAREST)
+    double = (size[0] * 2, size[1] * 2)
+    from PIL import ImageChops
+
+    result = Image.new("RGBA", double)
+    best = Image.new("L", double)
+    # A mask per palette entry keeps thin walls and transparent cells separate.
+    for _, color in sorted(colors, reverse=True):
+        # Match all four channels, including fully transparent map cells.
+        mask = Image.new("L", image.size, 255)
+        for channel, component in zip(image.split(), color, strict=True):
+            table = [0] * 256
+            table[component] = 255
+            mask = ImageChops.darker(mask, channel.point(table))
+        coverage = mask.resize(double, Image.Resampling.BICUBIC)
+        wins = ImageChops.subtract(coverage, best).point([0] + [255] * 255)
+        result.paste(color, (0, 0, *double), wins)
+        best = ImageChops.lighter(best, coverage)
+    return result.resize(size, Image.Resampling.LANCZOS)
+
+
 def render_base_map(
     compressed: bytes,
     width: int,
@@ -1124,10 +1153,7 @@ def render_base_map(
     img = img.transpose(Image.FLIP_TOP_BOTTOM)
     scale = MAP_RENDER_SCALE
     if scale > 1:
-        img = img.resize(
-            (width * scale, height * scale),
-            getattr(Image, "Resampling", Image).NEAREST,
-        )
+        img = _smooth_floor(img, scale)
     draw = ImageDraw.Draw(img)
 
     if room_names and show_room_labels:
