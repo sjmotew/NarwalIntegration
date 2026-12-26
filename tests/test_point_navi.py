@@ -219,10 +219,13 @@ async def test_go_to_point_uses_the_freshly_fetched_floor() -> None:
         width=300, height=300, resolution=60, origin_x=-42, origin_y=-139,
         compressed_map=b"\x01",
     )
+    held = client.state.map_data
     client.fetch_map = AsyncMock(return_value=new_floor)
     await client.go_to_point(250.0, 250.0)  # outside the cached 100x200 map
     client.fetch_map.assert_awaited_once()
-    assert client.state.map_data is new_floor
+    # The fresh map stays local: the coordinator's refresh adopts it, so the
+    # saved trail of the previous floor is not dropped (review 5062052708).
+    assert client.state.map_data is held
     decoded, _ = blackboxprotobuf.decode_message(
         client.send_command.await_args.kwargs["payload"]
     )
@@ -262,3 +265,20 @@ async def test_heartbeat_hold_is_restored_when_sending_fails() -> None:
     with pytest.raises(TimeoutError):
         await client.go_to_point(50.0, 100.0)
     assert client._point_navi_started is None
+
+
+@pytest.mark.asyncio
+async def test_rejected_point_keeps_the_held_map() -> None:
+    """A point outside the fetched map must not replace the held map either."""
+    client = _client()
+    held = client.state.map_data
+    client.fetch_map = AsyncMock(
+        return_value=MapData(
+            width=10, height=10, resolution=60, origin_x=0, origin_y=0,
+            compressed_map=b"\x01",
+        )
+    )
+    with pytest.raises(ValueError):
+        await client.go_to_point(50.0, 50.0)
+    assert client.state.map_data is held
+    client.send_command.assert_not_awaited()
