@@ -90,3 +90,14 @@ async def test_go_to_point_wraps_robot_errors() -> None:
     vac.coordinator.client.supports_point_navigation.side_effect = error("timeout")
     with pytest.raises(_HomeAssistantError, match="feature list"):
         await vac.async_go_to_point(70.0, 190.0)
+
+
+def test_trip_shows_as_going_to_point_and_idle() -> None:
+    """Status 21 is a trip, not a clean: idle activity, going_to_point task."""
+    from narwal_client.const import WorkingStatus
+
+    state = NarwalState(working_status=WorkingStatus.TELECONTROL)
+    vac = _make_vacuum(state)
+    module = sys.modules[type(vac).__module__]
+    assert module._task_status(state) == "going_to_point"
+    assert vac.activity == module.VacuumActivity.IDLE

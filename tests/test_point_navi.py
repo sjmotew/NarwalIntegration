@@ -121,3 +121,78 @@ async def test_support_follows_the_video_streaming_features(features, expected) 
     assert await client.supports_point_navigation() is expected
     assert await client.supports_point_navigation() is expected
     client.get_feature_list.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_go_to_point_allowed_off_dock_and_mid_trip() -> None:
+    """The app sends a new target wherever the robot stands, also mid-trip."""
+    for status in (WorkingStatus.STANDBY, WorkingStatus.TELECONTROL, WorkingStatus.UNKNOWN):
+        client = _client(status)
+        resp = await client.go_to_point(50.0, 100.0)
+        assert resp.accepted, status
+
+
+def test_heartbeat_held_back_for_the_whole_trip(monkeypatch) -> None:
+    """Quiet from the accepted request until the robot is idle again."""
+    import narwal_client.client as client_module
+
+    now = [1000.0]
+    monkeypatch.setattr(client_module.time, "monotonic", lambda: now[0])
+    client = _client(WorkingStatus.DOCKED)
+    assert not client._point_navi_quiet()
+    client._point_navi_started = now[0]
+    client._point_navi_seen = False
+
+    # Leaving the dock: status 9 is unmapped (UNKNOWN); the start grace covers it.
+    client.state.working_status = WorkingStatus.UNKNOWN
+    now[0] += 10
+    assert client._point_navi_quiet()
+    client.state.working_status = WorkingStatus.TELECONTROL
+    now[0] += 60
+    assert client._point_navi_quiet()
+    # Arrived: idle again, the heartbeat resumes and stays on.
+    client.state.working_status = WorkingStatus.STANDBY
+    assert not client._point_navi_quiet()
+    client.state.working_status = WorkingStatus.TELECONTROL
+    assert not client._point_navi_quiet()
+
+
+def test_heartbeat_resumes_when_the_trip_never_starts(monkeypatch) -> None:
+    import narwal_client.client as client_module
+
+    now = [1000.0]
+    monkeypatch.setattr(client_module.time, "monotonic", lambda: now[0])
+    client = _client(WorkingStatus.DOCKED)
+    client._point_navi_started = now[0]
+    client._point_navi_seen = False
+    now[0] += 31
+    assert not client._point_navi_quiet()
+
+
+def test_heartbeat_quiet_is_bounded(monkeypatch) -> None:
+    import narwal_client.client as client_module
+
+    now = [1000.0]
+    monkeypatch.setattr(client_module.time, "monotonic", lambda: now[0])
+    client = _client(WorkingStatus.TELECONTROL)
+    client._point_navi_started = now[0]
+    client._point_navi_seen = False
+    now[0] += 601
+    assert not client._point_navi_quiet()
+
+
+@pytest.mark.asyncio
+async def test_accepted_trip_starts_the_quiet_and_stop_ends_it() -> None:
+    client = _client()
+    await client.go_to_point(50.0, 100.0)
+    assert client._point_navi_started is not None
+    await client.stop_point_navigation()
+    assert client._point_navi_started is None
+
+
+@pytest.mark.asyncio
+async def test_refused_trip_keeps_the_heartbeat() -> None:
+    client = _client()
+    client.send_command = AsyncMock(return_value=CommandResponse(result_code=2))
+    await client.go_to_point(50.0, 100.0)
+    assert client._point_navi_started is None

@@ -212,6 +212,8 @@ WORKING_STATUS_TO_ACTIVITY: dict[WorkingStatus, VacuumActivity] = {
     WorkingStatus.REMAPPING: VacuumActivity.CLEANING,
     WorkingStatus.TASK_COMPLETED: VacuumActivity.RETURNING,
     WorkingStatus.ERROR: VacuumActivity.ERROR,
+    # Going to a point is neither cleaning nor returning; HA has no "moving".
+    WorkingStatus.TELECONTROL: VacuumActivity.IDLE,
 }
 def _result_name(result_code: int | CommandResult) -> str:
     """Return a readable Narwal command result name."""
@@ -253,6 +255,8 @@ def _task_status(state: Any) -> str:
         return "returning"
     if state.is_cleaning or state.has_assumed_robot_clean:
         return "cleaning"
+    if state.working_status == WorkingStatus.TELECONTROL:
+        return "going_to_point"
     if state.is_station_active:
         return "station_active"
     if state.is_docked:

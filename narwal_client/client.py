@@ -32,6 +32,9 @@ from .const import (
     POINT_NAVI_EXPLORE_HIGH,
     POINT_NAVI_EXPLORE_MODES,
     POINT_NAVI_FEATURE_FIELDS,
+    POINT_NAVI_MAX_QUIET,
+    POINT_NAVI_START_GRACE,
+    POINT_NAVI_STATUSES,
     RECONNECT_BACKOFF_FACTOR,
     RECONNECT_INITIAL_DELAY,
     RECONNECT_MAX_DELAY,
@@ -419,6 +422,8 @@ class NarwalClient:
         self._dock_task_lock = self._action_lock
         self._robot_start_lock = self._action_lock
         self._point_navi_supported: bool | None = None
+        self._point_navi_started: float | None = None
+        self._point_navi_seen = False
 
     def _full_topic(self, short_topic: str) -> str:
         """Build the full topic path."""
@@ -1149,7 +1154,11 @@ class NarwalClient:
                     if await self._renew_topic_subscription():
                         last_resub_time = time.monotonic()
 
-                if self._robot_awake:
+                if self._robot_awake and self._point_navi_quiet():
+                    # A go-to-point trip is broadcasting, so the robot is
+                    # awake; the heartbeat would end the trip's current leg.
+                    consecutive_wake_failures = 0
+                elif self._robot_awake:
                     consecutive_wake_failures = 0
                     # Send lightweight heartbeat to keep robot awake.
                     # The Narwal app sends this continuously regardless of
@@ -1959,11 +1968,39 @@ class NarwalClient:
         return self._point_navi_supported
 
     def _point_navi_idle(self) -> bool:
-        """Mirror the app's judgeCanPointNavi: no clean, pause or return in progress."""
-        return (
-            not _clean_session_context(self.state)
-            and self.state.working_status != WorkingStatus.REMAPPING
+        """Mirror the app's judgeCanPointNavi: no clean, paused clean or return.
+
+        The robot may be anywhere: on the dock, idle where the last trip ended,
+        or still on a trip (the app sends a new target mid-trip).
+        """
+        state = self.state
+        return not (
+            state.is_cleaning
+            or state.is_returning
+            or state.has_assumed_robot_clean
+            or state.has_paused_clean_task_context
+            or state.working_status in ACTIVE_CLEANING_STATUSES
         )
+
+    def _point_navi_quiet(self) -> bool:
+        """Return true while a go-to-point trip needs the app heartbeat held back.
+
+        Tested on a Flow 2 (v01.10.31.07): with the 15 s heartbeat the robot
+        stopped after every leg; without it the same trip ran to the target.
+        """
+        started = self._point_navi_started
+        if started is None:
+            return False
+        elapsed = time.monotonic() - started
+        if self.state.working_status in POINT_NAVI_STATUSES:
+            self._point_navi_seen = True
+        elif self._point_navi_seen or elapsed > POINT_NAVI_START_GRACE:
+            self._point_navi_started = None
+            return False
+        if elapsed > POINT_NAVI_MAX_QUIET:
+            self._point_navi_started = None
+            return False
+        return True
 
     async def go_to_point(
         self,
@@ -2000,12 +2037,17 @@ class NarwalClient:
             raise ValueError("Point lies outside the active map")
         payload = _build_point_navi_payload(x, y, explore_mode)
         async with self._robot_start_lock:
-            if not self._point_navi_idle() or self._start_blocked():
+            if not self._point_navi_idle():
                 return CommandResponse(result_code=CommandResult.NOT_APPLICABLE)
-            return await self.send_command(TOPIC_CMD_POINT_NAVI, payload=payload, timeout=10.0)
+            resp = await self.send_command(TOPIC_CMD_POINT_NAVI, payload=payload, timeout=10.0)
+            if resp.accepted:
+                self._point_navi_started = time.monotonic()
+                self._point_navi_seen = False
+            return resp
 
     async def stop_point_navigation(self) -> CommandResponse:
         """End a go-to-point trip the way the app does: task/cancel{taskType: NAVI}."""
+        self._point_navi_started = None
         return await self.send_command(
             TOPIC_CMD_CANCEL, payload=bytes([0x08, CANCEL_TASK_TYPE_NAVI])
         )

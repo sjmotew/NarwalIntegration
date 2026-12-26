@@ -243,6 +243,9 @@ class WorkingStatus(IntEnum):
     CHARGED = 14      # on dock (reported before 100% — use battery_level for charge state)
     CUSTOM_CLEANING = 17  # active custom per-room clean on Flow 2
     TASK_COMPLETED = 19  # transitional: task finished, robot returning to base (#41)
+    # Remote control: go to point (3.19 telecontrolStatus = 3 POINT_NAVI) or the
+    # app's joystick (3.19 = 1). Flow 2 v01.10.31.07, 2026-12-26.
+    TELECONTROL = 21
     # PLACEHOLDER: error state value not yet observed live.
     # Trigger a real error (e.g., pick up robot mid-clean) to discover the value.
     ERROR = 99
@@ -394,5 +397,15 @@ POINT_NAVI_EXPLORE_MODES = (
     POINT_NAVI_EXPLORE_MID,
     POINT_NAVI_EXPLORE_HIGH,
 )
+# A go-to-point trip runs while the robot reports these (the 9 it reports while
+# leaving the dock first stays unmapped and is covered by the start grace).
+# The 15 s app heartbeat
+# (status/app_status_heartbeat {1: 1}) ends the trip after each leg, so it is
+# held back until the robot is idle again.
+POINT_NAVI_STATUSES = frozenset({WorkingStatus.TELECONTROL})
+# How long the heartbeat waits for the robot to report the trip at all.
+POINT_NAVI_START_GRACE = 30.0
+# Upper bound for holding the heartbeat back, whatever the robot reports.
+POINT_NAVI_MAX_QUIET = 600.0
 # CancelTaskType.CANCEL_TASK_TYPE_NAVI, sent by the app to end the trip.
 CANCEL_TASK_TYPE_NAVI = 3
