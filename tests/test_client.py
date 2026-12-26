@@ -3508,6 +3508,35 @@ class TestDockedRobotIsLeftAlone:
         assert 600_000 in subs, "docking must renew within the 60 s request"
 
     @pytest.mark.asyncio
+    async def test_docked_schedule_keeps_eight_minutes_after_a_long_request(self) -> None:
+        """Only a shorter request in flight shortens the docked interval."""
+        client = self._quiet_client(docked=True)
+        clock = {"now": self.FAKE_NOW}
+        ticks = {"n": 0}
+        real_sleep = asyncio.sleep
+
+        async def fake_sleep(delay: float, *args, **kwargs):
+            ticks["n"] += 1
+            clock["now"] += 15
+            if ticks["n"] > 28:  # 7 minutes
+                client._connected.clear()
+            await real_sleep(0)
+
+        async def renew() -> bool:
+            client._last_sub_duration = 600
+            return True
+
+        with patch.object(client, "_renew_topic_subscription", side_effect=renew) as mock:
+            with patch.object(client, "_send_wake_burst", AsyncMock()):
+                with patch(
+                    "narwal_client.client.time.monotonic", side_effect=lambda: clock["now"]
+                ):
+                    with patch("narwal_client.client.asyncio.sleep", fake_sleep):
+                        await client._keepalive_loop()
+
+        assert mock.await_count == 1, "a docked robot gets one request per 8 min"
+
+    @pytest.mark.asyncio
     async def test_first_subscription_fires_on_a_freshly_booted_host(self) -> None:
         """Renewal must not depend on time.monotonic() being a large number.
 

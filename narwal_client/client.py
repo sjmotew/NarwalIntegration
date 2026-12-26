@@ -1140,10 +1140,12 @@ class NarwalClient:
                 # to ride inside the awake branch and on every wake burst; now
                 # that a docked robot is left alone, it has to stand on its own
                 # or the subscription lapses and the entity freezes (#73).
-                _, resub_interval = self._topic_subscription_schedule()
-                # Renew before the request actually sent runs out: after a
-                # 60 s request off the dock, docking must not wait 8 min.
-                resub_interval = min(resub_interval, self._last_sub_duration / 2)
+                sub_duration, resub_interval = self._topic_subscription_schedule()
+                # Renew before a shorter request already sent runs out: after
+                # a 60 s request off the dock, docking must not wait 8 min.
+                # The docked 10 min / 8 min schedule itself is left as it is.
+                if self._last_sub_duration < sub_duration:
+                    resub_interval = min(resub_interval, self._last_sub_duration / 2)
                 if (
                     last_resub_time is None
                     or time.monotonic() - last_resub_time > resub_interval
