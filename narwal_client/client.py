@@ -868,6 +868,13 @@ class NarwalClient:
             self._update_from_display_map_broadcast(decoded)
         elif short_topic == TOPIC_POINT_NAVI_PLAN:
             self.state.point_navi_plan = parse_point_navi_plan(decoded)
+        if (
+            self.state.point_navi_plan
+            and self.state.working_status != WorkingStatus.TELECONTROL
+        ):
+            # The trip is over; a later joystick session also reports
+            # TELECONTROL and must not bring the old route back.
+            self.state.point_navi_plan = ()
         if self.on_state_update:
             self.on_state_update(self.state)
 
@@ -2048,6 +2055,8 @@ class NarwalClient:
             # Hold the heartbeat back before sending: the robot may start
             # moving before its reply arrives, and the keepalive loop does not
             # take the command lock.
+            # A new target gets a new route; never show the previous one.
+            self.state.point_navi_plan = ()
             previous = (self._point_navi_started, self._point_navi_seen)
             self._point_navi_started = time.monotonic()
             self._point_navi_seen = False
@@ -2065,6 +2074,7 @@ class NarwalClient:
     async def stop_point_navigation(self) -> CommandResponse:
         """End a go-to-point trip the way the app does: task/cancel{taskType: NAVI}."""
         self._point_navi_started = None
+        self.state.point_navi_plan = ()
         return await self.send_command(
             TOPIC_CMD_CANCEL, payload=bytes([0x08, CANCEL_TASK_TYPE_NAVI])
         )

@@ -82,3 +82,48 @@ def test_camera_draws_the_route_only_during_a_trip() -> None:
     assert _planned_path_grid(state, static_map) == ()
     state.working_status = WorkingStatus.CLEANING
     assert _planned_path_grid(state, static_map) == ()
+
+
+async def test_finished_trip_route_is_dropped_before_joystick() -> None:
+    """A later joystick session also reports TELECONTROL; the old route must not return."""
+    from unittest.mock import patch
+
+    from narwal_client.client import NarwalClient
+    from narwal_client.const import WorkingStatus
+    from narwal_client.protocol import build_frame
+
+    client = NarwalClient("127.0.0.1")
+    client.state.working_status = WorkingStatus.TELECONTROL
+    client.state.point_navi_plan = ((1.0, 2.0), (3.0, 4.0))
+    client.state.working_status = WorkingStatus.STANDBY
+    frame = build_frame(client._full_topic("upgrade/upgrade_status"), b"x")
+    with patch.object(client, "_decode_protobuf", return_value={}):
+        await client._handle_message(frame)
+    assert client.state.point_navi_plan == ()
+
+    client.state.working_status = WorkingStatus.TELECONTROL
+    with patch.object(client, "_decode_protobuf", return_value={}):
+        await client._handle_message(frame)
+    assert client.state.point_navi_plan == ()
+
+
+async def test_stop_and_new_target_clear_the_route() -> None:
+    from unittest.mock import AsyncMock
+
+    from narwal_client.client import NarwalClient
+    from narwal_client.const import WorkingStatus
+    from narwal_client.models import CommandResponse, MapData
+
+    client = NarwalClient("127.0.0.1")
+    client.send_command = AsyncMock(return_value=CommandResponse(result_code=1))
+    client.state.point_navi_plan = ((1.0, 2.0),)
+    await client.stop_point_navigation()
+    assert client.state.point_navi_plan == ()
+
+    client.state.working_status = WorkingStatus.DOCKED
+    client.fetch_map = AsyncMock(
+        return_value=MapData(width=100, height=200, origin_x=0, origin_y=0, compressed_map=b"\x01")
+    )
+    client.state.point_navi_plan = ((1.0, 2.0),)
+    await client.go_to_point(10.0, 10.0)
+    assert client.state.point_navi_plan == ()
