@@ -284,6 +284,30 @@ class DustGatheringStatus(IntEnum):
     STATION_BAG_STERILIZATION = 5
 
 
+# Home-return phases of the per-mode phase fields in RobotTaskStatus (app 2.13.90).
+# 3.1 names the clean mode; its phase sits in its own sub-field. Values are the
+# app's RECALL, AUTO_RECALL, MANUAL_RECALL and PARKING of each mode's enum.
+# Returns to wash the mop mid-task (AUTO/MANUAL_RECALL_TO_WASH) are not listed:
+# the task goes on afterwards, so the robot stays cleaning.
+CLEAN_MODE_PHASE_FIELDS: dict[int, str] = {
+    2: "4",   # SWEEP -> sweepStatus
+    3: "5",   # MOP -> mopStatus
+    4: "7",   # SWEEP_THEN_MOP -> sweepThenMopStatus
+    5: "6",   # SWEEP_AND_MOP -> sweepAndMopStatus
+    6: "8",   # SMART_CLEAN -> smartCleanStatus
+    17: "17",  # COMPOSITE_CLEAN -> compositeCleanStatus
+}
+# (recall phases that need 3.10 in the same packet, final parking phase)
+CLEAN_MODE_HOME_RETURN_PHASES: dict[int, tuple[frozenset[int], int]] = {
+    2: (frozenset({1, 10, 11}), 6),
+    3: (frozenset({1, 14, 15}), 10),
+    4: (frozenset({1, 16, 17}), 12),
+    5: (frozenset({1, 14, 15}), 10),
+    6: (frozenset({1, 18, 19}), 14),
+    17: (frozenset({1, 17, 18}), 14),
+}
+
+
 class WorkingStatus(IntEnum):
     """Empirical integration states, NOT the wire task names in RobotTaskType.
 

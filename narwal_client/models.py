@@ -14,6 +14,8 @@ from typing import Any, ClassVar
 
 from .const import (
     ACTIVE_CLEANING_STATUSES,
+    CLEAN_MODE_HOME_RETURN_PHASES,
+    CLEAN_MODE_PHASE_FIELDS,
     CommandResult,
     RecallStatus,
     RobotTaskType,
@@ -296,6 +298,31 @@ def dock_fields_report_off_dock(
     if field47 == 2:
         return not (presence in (1, 6) and field11 is not None and field11 >= 2)
     return field11 == 1 and not (presence in (1, 6) and field47 in (1, 3))
+
+
+def clean_mode_home_return(field3: dict[str, Any]) -> bool:
+    """True when field 3 of one packet says the clean is returning home.
+
+    3.1 is the clean mode and each mode reports its phase in its own sub-field
+    (app RobotTaskStatus; CX7 and Flow captures in #142 and Discussion #164).
+    A recall phase counts only with a recall position (3.10 = 1 or 2) in the
+    same packet, so a single stale value cannot flip the state; the final
+    parking phase is reported alone at the end of a task (#142).
+    """
+    mode = _optional_int(field3.get("1"))
+    field = CLEAN_MODE_PHASE_FIELDS.get(mode) if mode is not None else None
+    if field is None:
+        return False
+    phase = field3.get(field)
+    if type(phase) is not int:
+        return False
+    recall_phases, parking_phase = CLEAN_MODE_HOME_RETURN_PHASES[mode]
+    if phase == parking_phase:
+        return True
+    return phase in recall_phases and field3.get("10") in (
+        RecallStatus.BACK_TO_STATION,
+        RecallStatus.PARKING,
+    )
 
 
 def off_dock_task(decoded: dict[str, Any]) -> RobotTaskType | None:
@@ -1083,6 +1110,8 @@ class NarwalState:
     # Returning flag (field 3 sub-field 7: 1=returning to dock)
     # Confirmed via live test: appears when robot is navigating back to dock
     is_returning_to_dock: bool = False
+    # Same-packet home return from the clean mode's phase field (#142).
+    has_clean_mode_home_return: bool = False
 
     # Dock activity (field 3 sub-field 12: 2/6 observed when docked)
     dock_activity: int = 0
@@ -1340,6 +1369,8 @@ class NarwalState:
             return self.is_returning_to_dock and self.has_explicit_off_dock_signal
         if self.working_status not in ACTIVE_CLEANING_STATUSES:
             return False
+        if self.has_clean_mode_home_return:
+            return True
         return self.is_returning_to_dock and self.dock_sub_state == 2
 
     @property
@@ -2172,6 +2203,12 @@ class NarwalState:
                 if self.working_status == WorkingStatus.DOCKED
                 else field3.get("7") == 1
             )
+            self.has_clean_mode_home_return = (
+                self.working_status in ACTIVE_CLEANING_STATUSES
+                and clean_mode_home_return(field3)
+            )
+            if self.has_clean_mode_home_return:
+                self.is_returning_to_dock = True
             if "12" in field3:
                 with contextlib.suppress(ValueError, TypeError):
                     self.dock_activity = int(field3["12"])
