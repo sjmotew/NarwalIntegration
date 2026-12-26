@@ -102,14 +102,25 @@ class TestNarwalClientInit:
         assert result.raw_payload == b"raw"
         mock_send.assert_awaited_once_with(TOPIC_CMD_GET_BASE_STATUS)
 
-    def test_topic_subscription_excludes_planned_route_trails(self) -> None:
-        """Map trails come only from map/display_map's native trajectory window."""
-        client = NarwalClient("10.0.0.1")
-        payload = client._build_topic_subscription()
+    def test_topic_subscription_uses_the_apps_message(self) -> None:
+        """ActiveRobotPublish{1: TopicDuration{1, 2, 3: period ms}, 2: ms}."""
+        import blackboxprotobuf
 
-        assert b"map/display_map" in payload
-        assert b"status/point_navi_plan_traj" not in payload
-        assert b"developer/planning_debug_info" not in payload
+        client = NarwalClient("10.0.0.1")
+        decoded, _ = blackboxprotobuf.decode_message(client._build_topic_subscription(60))
+        assert decoded == {"1": {"1": 2000, "2": 2000, "3": 2000}, "2": 60000}
+        # No topic names: field 1 of TopicDuration is an int, not a string.
+        assert b"map/display_map" not in client._build_topic_subscription()
+
+    def test_topic_subscription_follows_the_app_off_the_dock(self) -> None:
+        client = NarwalClient("10.0.0.1")
+        client.state.working_status = WorkingStatus.CHARGED
+        assert client.state.is_docked
+        assert client._topic_subscription_schedule() == (600, 480)
+        client.state.working_status = WorkingStatus.CLEANING
+        client.state.dock_field11 = 1
+        assert not client.state.is_docked
+        assert client._topic_subscription_schedule() == (60, 30)
 
     @pytest.mark.asyncio
     async def test_display_map_trajectory_updates_visual_data_only(self) -> None:
