@@ -1178,7 +1178,11 @@ def render_base_map(
     # Draw obstacle/furniture annotations (static data from get_map field 2.32)
     if obstacles:
         obs_font = _load_font(ImageFont, OBSTACLE_LABEL_FONT_SCALE * scale)
+        from .furniture import paint
+
         for obs in obstacles:
+            if not all(math.isfinite(v) for v in (obs.width, obs.height, obs.angle or 0)):
+                continue
             gx, gy = obs.to_grid_coords(origin_x, origin_y)
             # Skip out-of-bounds obstacles
             if gx < 0 or gx >= width or gy < 0 or gy >= height:
@@ -1188,8 +1192,9 @@ def render_base_map(
             half_w = max(scale, int(obs.width * scale / 2))
             half_h = max(scale, int(obs.height * scale / 2))
             color = OBSTACLE_COLORS.get(obs.type_id, OBSTACLE_COLOR_DEFAULT)
-            corners = _rotated_box(img_x, img_y, half_w, half_h, obs.angle)
-            draw.polygon(corners, outline=color, width=max(1, scale // 2))
+            corners = _rotated_box(img_x, img_y, half_w, half_h, -(obs.angle or 0))
+            if not paint(img, img_x, img_y, half_w, half_h, obs.angle, obs.type_id):
+                draw.polygon(corners, outline=color, width=max(1, scale // 2))
             if show_obstacle_labels:
                 label = obs.display_name
                 bbox = obs_font.getbbox(label)

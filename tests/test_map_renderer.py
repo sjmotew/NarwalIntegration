@@ -300,7 +300,7 @@ class TestObstacleRendering:
         compressed = _make_room_grid(width, height, room_id=1)
         obstacles = [
             ObstacleInfo(
-                id=1, type_id=14, center_x=30.0, center_y=30.0,
+                id=1, type_id=999, center_x=30.0, center_y=30.0,
                 width=20.0, height=4.0, angle=angle,
             ),
         ]
@@ -310,7 +310,7 @@ class TestObstacleRendering:
             show_obstacle_labels=False, show_room_labels=False, show_dock=False,
         )
         assert image is not None
-        color = OBSTACLE_COLORS[14]
+        color = OBSTACLE_COLOR_DEFAULT
         pixels = [
             (x, y)
             for y in range(image.height)
@@ -620,3 +620,19 @@ class TestRoomOutlines:
         assert room_outlines(compressed, 0, 4) == {}
         assert room_outlines(compressed, 4, 0) == {}
         assert room_outlines(compressed, 4, 4, room_ids=set()) == {}
+
+
+def test_roomline_assets_and_rotation():
+    from PIL import Image
+
+    from narwal_client.furniture import paint
+
+    for kind in (*range(35),75,76,77,78):
+        img = Image.new("RGBA", (90,90))
+        assert paint(img,45,45,20,20,0,kind)
+        assert img.getbbox()
+    base = Image.new("RGBA",(90,90))
+    turned = base.copy()
+    paint(base,45,45,20,20,0,17)
+    paint(turned,45,45,20,20,270,17)
+    assert turned.tobytes() == base.transpose(Image.Transpose.ROTATE_90).tobytes()
