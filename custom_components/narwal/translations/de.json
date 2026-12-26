@@ -284,6 +284,13 @@
         "standard": "Standard",
         "meticulous": "Gründlich"
       }
+    },
+    "go_to_point_explore": {
+      "options": {
+        "low": "Niedrig",
+        "mid": "Mittel",
+        "high": "Hoch"
+      }
     }
   },
   "services": {
@@ -332,6 +339,28 @@
           "description": "Sekunden, die auf die Antwort gewartet wird."
         }
       }
+    },
+    "go_to_point": {
+      "name": "Zu Punkt fahren",
+      "description": "Fährt den Roboter zu einem Punkt der aktiven Karte, wie das Antippen der Karte in der Videoansicht der Narwal-App. Nur bei Robotern, deren App das anbietet.",
+      "fields": {
+        "x": {
+          "name": "X",
+          "description": "X in Karteneinheiten, wie die Raum-Polygone der Kartenkamera und die Roboterposition."
+        },
+        "y": {
+          "name": "Y",
+          "description": "Y in Karteneinheiten."
+        },
+        "explore": {
+          "name": "Erkunden",
+          "description": "Wie weit der Roboter unterwegs unbekannte Bereiche erkunden darf (Erkundungsmodus der App)."
+        }
+      }
+    },
+    "stop_go_to_point": {
+      "name": "Fahrt zum Punkt beenden",
+      "description": "Beendet eine Fahrt zu einem Punkt. Der Roboter bleibt stehen; mit vacuum.return_to_base fährt er zurück."
     }
   }
 }
