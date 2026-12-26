@@ -70,6 +70,7 @@ from .const import (
     TOPIC_CMD_WASH_MOP,
     TOPIC_CMD_WASH_MOP_BY_ROBOT_STATUS,
     TOPIC_CMD_YELL,
+    TOPIC_POINT_NAVI_PLAN,
     UNACKNOWLEDGED_TOPICS,
     UNAWAITED_ACK_WINDOW,
     WAKE_TIMEOUT,
@@ -99,6 +100,7 @@ from .models import (
     NarwalState,
     dock_fields_report_off_dock,
     feature_values,
+    parse_point_navi_plan,
 )
 from .protocol import (
     PROTOBUF_FIELD5_TAG,
@@ -864,6 +866,8 @@ class NarwalClient:
             self.state.update_from_download_status(decoded)
         elif short_topic == "map/display_map":
             self._update_from_display_map_broadcast(decoded)
+        elif short_topic == TOPIC_POINT_NAVI_PLAN:
+            self.state.point_navi_plan = parse_point_navi_plan(decoded)
         if self.on_state_update:
             self.on_state_update(self.state)
 
@@ -1467,6 +1471,8 @@ class NarwalClient:
                 self.state.update_from_download_status(decoded)
             elif short_topic == "map/display_map":
                 self._update_from_display_map_broadcast(decoded)
+            elif short_topic == TOPIC_POINT_NAVI_PLAN:
+                self.state.point_navi_plan = parse_point_navi_plan(decoded)
 
         raise NarwalCommandError(
             f"No field5 response within {timeout}s"

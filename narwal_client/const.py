@@ -91,6 +91,8 @@ TOPIC_CMD_RESUME = "task/resume"
 TOPIC_CMD_FORCE_END = "task/force_end"
 TOPIC_CMD_CANCEL = "task/cancel"
 TOPIC_CMD_POINT_NAVI = "telecontrol/point_navi"
+# Broadcast: planned route of each go-to-point leg (PointNaviPlanTraj).
+TOPIC_POINT_NAVI_PLAN = "status/point_navi_plan_traj"
 
 # Supply/dock
 TOPIC_CMD_AMBIENT_LIGHT_CTRL = "supply/ambient_light_ctrl"
