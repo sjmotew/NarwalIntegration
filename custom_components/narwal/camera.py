@@ -29,6 +29,7 @@ from .map_geometry import (
 )
 from .map_geometry import map_rotation as rotation_option
 from .map_geometry import map_zoom as zoom_option
+from .markers import render_marked
 from .narwal_client.const import WorkingStatus
 from .vision import vision_obstacles
 
@@ -463,6 +464,9 @@ class NarwalMapCamera(NarwalEntity, Camera):
         else:
             new_key = (placement, map_options_key, view_options_key)
 
+        if self._map_option("vision_layer"):
+            new_key = (*new_key, "pins")
+
         # VisionObs can change without a new placement, timestamp or robot pose.
         # Key only the bounded public projection; keep the base map reusable.
         if detections := vision_obstacles(static_map):
@@ -597,8 +601,13 @@ class NarwalMapCamera(NarwalEntity, Camera):
                 return
 
         try:
+            from functools import partial
+
+            render = self._render_frame
+            if self._map_option("vision_layer"):
+                render = partial(render_marked, render)
             png_bytes, map_attributes = await self.hass.async_add_executor_job(
-                self._render_frame,
+                render,
                 self._base_map_image,
                 static_map,
                 display,

@@ -801,3 +801,18 @@ def test_vision_limit_and_grid_are_independent_of_view(rotation, zoom):
     assert [(d["x"], d["y"]) for d in attrs["vision_obstacles"]] == [
         (0.5 + i % 20, 0.25 + i // 20) for i in range(100)
     ]
+
+
+def test_marker_groups_and_base_preservation():
+    from PIL import Image
+
+    from custom_components.narwal.markers import group_obstacles, marked
+
+    assert group_obstacles([(1, 1, 1), (3, 1, 1), (1, 1, 2)], 8) == [
+        (2, 1, 1, 2), (1, 1, 2, 1)
+    ]
+    floor = _map_with_dock()
+    floor.raw = {"32": {"2": {"2": 1, "3": {"1": {"1": 10.0, "2": 15.0}}}}}
+    base = Image.new("RGBA", (300, 240))
+    assert marked(base, floor).getbbox()
+    assert base.getbbox() is None

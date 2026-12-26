@@ -78,6 +78,11 @@ MAP_SWITCHES: tuple[NarwalMapSwitchEntityDescription, ...] = (
         translation_key=CONF_SHOW_FURNITURE_LABELS,
         default=MAP_OPTION_DEFAULTS[CONF_SHOW_FURNITURE_LABELS],
     ),
+    NarwalMapSwitchEntityDescription(
+        key="vision_layer",
+        translation_key="vision_layer",
+        default=MAP_OPTION_DEFAULTS["vision_layer"],
+    ),
 )
 
 

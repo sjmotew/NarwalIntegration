@@ -217,6 +217,9 @@
       "show_furniture": {
         "name": "가구 표시"
       },
+      "vision_layer": {
+        "name": "감지된 장애물 표시"
+      },
       "show_furniture_labels": {
         "name": "가구 이름 표시"
       },
