@@ -52,6 +52,7 @@ from .narwal_client import (
     NarwalConnectionError,
     RoomCleanSettings,
 )
+from .narwal_client.client import validate_zones
 from .websocket_api import async_setup_websocket_api
 
 _LOGGER = logging.getLogger(__name__)
@@ -89,6 +90,25 @@ def _require_one_room_source(data: dict) -> dict:
     if sum(given) > 1:
         raise vol.Invalid("Choose only one of Rooms, Areas or All rooms")
     return data
+
+SERVICE_CLEAN_ZONE = "clean_zone"
+CLEAN_ZONE_SCHEMA = vol.All(
+    vol.Schema(
+        {
+            vol.Optional(ATTR_ENTITY_ID): cv.comp_entity_ids,
+            vol.Optional(ATTR_DEVICE_ID): cv.ensure_list,
+            vol.Optional(ATTR_AREA_ID): cv.ensure_list,
+            vol.Required("zones"): validate_zones,
+            vol.Optional(FIELD_MODE, default="vacuum_and_mop"): vol.In(WORK_MODE_OPTIONS),
+            vol.Optional(FIELD_SUCTION, default="standard"): vol.In(SUCTION_OPTIONS),
+            vol.Optional(FIELD_WATER, default="normal"): vol.In(WATER_OPTIONS),
+            vol.Optional(FIELD_MOP_STRENGTH, default="normal"): vol.In(MOP_STRENGTH_OPTIONS),
+            vol.Optional(FIELD_PASSES, default=1): lambda value: _validate_pass_count(value),
+            vol.Optional(FIELD_ROUTE): vol.In(ROUTE_OPTIONS),
+        }
+    ),
+    cv.has_at_least_one_key(ATTR_ENTITY_ID, ATTR_DEVICE_ID, ATTR_AREA_ID),
+)
 
 CLEAN_ROOMS_SCHEMA = vol.All(
     vol.Schema(
@@ -462,7 +482,8 @@ def _async_register_services(hass: HomeAssistant) -> None:
     """Register Narwal domain services."""
     register_clean_rooms = not hass.services.has_service(DOMAIN, SERVICE_CLEAN_ROOMS)
     register_pending_profiles = not hass.services.has_service(DOMAIN, SERVICE_SET_PENDING_PROFILES)
-    if not register_clean_rooms and not register_pending_profiles:
+    register_zone = not hass.services.has_service(DOMAIN, SERVICE_CLEAN_ZONE)
+    if not register_clean_rooms and not register_pending_profiles and not register_zone:
         return
 
     async def _async_extract_entity_ids(call: ServiceCall) -> list[str]:
@@ -473,7 +494,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
             entity_ids = await service.async_extract_entity_ids(hass, call)
         return list(entity_ids)
 
-    async def async_clean_rooms(call: ServiceCall) -> None:
+    async def _clean_target(call: ServiceCall):
         entity_ids = await _async_extract_entity_ids(call)
         if not entity_ids and any(
             key in call.data for key in (ATTR_ENTITY_ID, ATTR_DEVICE_ID, ATTR_AREA_ID)
@@ -483,8 +504,46 @@ def _async_register_services(hass: HomeAssistant) -> None:
         coordinators = await _async_get_service_coordinators(hass, entity_ids)
         if len(coordinators) != 1:
             raise HomeAssistantError("Target exactly one Narwal vacuum")
-        coordinator = coordinators[0]
+        return coordinators[0], entity_ids
 
+    async def async_clean_zone(call: ServiceCall) -> None:
+        coordinator, _ = await _clean_target(call)
+        client = coordinator.client
+        settings = RoomCleanSettings(
+            work_mode=WORK_MODE_OPTIONS[call.data[FIELD_MODE]],
+            fan=_suction_for_coordinator(coordinator, call.data[FIELD_SUCTION]),
+            water=WATER_OPTIONS[call.data[FIELD_WATER]],
+            mop_strength=MOP_STRENGTH_OPTIONS[call.data[FIELD_MOP_STRENGTH]],
+            passes=call.data[FIELD_PASSES],
+            route=ROUTE_OPTIONS.get(call.data.get(FIELD_ROUTE), coordinator.clean_settings.route),
+        )
+        async with coordinator.dock_action_lock:
+            if not await coordinator.async_refresh_dock_status():
+                raise HomeAssistantError("Narwal status could not be refreshed")
+            if not client.state.is_docked or not can_prepare_clean_start(client.state):
+                raise HomeAssistantError("Zone cleaning requires an idle docked robot")
+            try:
+                resp = await client.start_zone(
+                    call.data["zones"],
+                    settings,
+                    apply_map=coordinator.apply_fetched_map,
+                    prepare=coordinator.async_prepare_clean_start,
+                )
+            except ValueError as err:
+                raise HomeAssistantError(str(err)) from err
+            if not resp.accepted:
+                raise HomeAssistantError(f"Zone clean failed ({resp.result_code})")
+            coordinator.record_accepted_zone_start(settings)
+            await coordinator.async_clear_map_display_cache()
+            coordinator.async_set_updated_data(client.state)
+
+    if register_zone:
+        hass.services.async_register(
+            DOMAIN, SERVICE_CLEAN_ZONE, async_clean_zone, schema=CLEAN_ZONE_SCHEMA
+        )
+
+    async def async_clean_rooms(call: ServiceCall) -> None:
+        coordinator, entity_ids = await _clean_target(call)
         work_mode = WORK_MODE_OPTIONS[call.data[FIELD_MODE]]
         water = WATER_OPTIONS[call.data[FIELD_WATER]]
         mop_strength = MOP_STRENGTH_OPTIONS[call.data[FIELD_MOP_STRENGTH]]

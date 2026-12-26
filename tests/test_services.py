@@ -113,7 +113,9 @@ def _coordinator(
     return coordinator
 
 
-def _register_clean_rooms_handler(coordinator: NarwalCoordinator):
+def _register_clean_rooms_handler(
+    coordinator: NarwalCoordinator, service_name: str = SERVICE_CLEAN_ROOMS
+):
     """Register the test service handler for a coordinator."""
     hass = MagicMock()
     coordinator.config_entry.entry_id = "entry-1"
@@ -131,7 +133,7 @@ def _register_clean_rooms_handler(coordinator: NarwalCoordinator):
         platform=DOMAIN,
     )
     _async_register_services(hass)
-    return handlers[(DOMAIN, SERVICE_CLEAN_ROOMS)], registry
+    return handlers[(DOMAIN, service_name)], registry
 
 
 def _register_pending_profiles_handler(coordinator: NarwalCoordinator):
