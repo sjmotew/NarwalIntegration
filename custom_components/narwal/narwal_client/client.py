@@ -2017,8 +2017,12 @@ class NarwalClient:
     ) -> CommandResponse:
         """Drive to one point of the active map (telecontrol/point_navi).
 
-        Coordinates are native map units, the same frame as the robot pose in
-        display_map and the room polygons. The payload is
+        ``x``/``y`` are map grid coordinates, the frame of the map camera's
+        ``rooms`` polygons and ``vacuum_position`` (world minus map origin).
+        They are converted to the robot's world frame before sending. The
+        active map is fetched fresh for every target, so a floor switched in
+        the app cannot leave the previous floor's origin and bounds in use.
+        The payload is
         the app's: PointNavi_Request{points: [PoseData{location, theta: 0}],
         avoidCarpetMask: 0, exploreMode}. The app always sends exploreMode
         HIGH (ArrivalToPoint is built with 2), so that is the default.
@@ -2029,26 +2033,33 @@ class NarwalClient:
             raise ValueError("Point must be finite")
         if not self._point_navi_idle():
             return CommandResponse(result_code=CommandResult.NOT_APPLICABLE)
-        active = self.state.map_data
-        if active is None or active.width <= 0 or active.height <= 0:
-            active = await self.fetch_map()
-            if active is not None:
-                self.state.map_data = active
+        active = await self.fetch_map()
         if active is None or active.width <= 0 or active.height <= 0:
             raise ValueError("Active map unavailable; cannot place the point")
-        if not (
-            0 <= x - active.origin_x < active.width
-            and 0 <= y - active.origin_y < active.height
-        ):
+        self.state.map_data = active
+        if not (0 <= x < active.width and 0 <= y < active.height):
             raise ValueError("Point lies outside the active map")
-        payload = _build_point_navi_payload(x, y, explore_mode)
+        payload = _build_point_navi_payload(
+            x + active.origin_x, y + active.origin_y, explore_mode
+        )
         async with self._robot_start_lock:
             if not self._point_navi_idle():
                 return CommandResponse(result_code=CommandResult.NOT_APPLICABLE)
-            resp = await self.send_command(TOPIC_CMD_POINT_NAVI, payload=payload, timeout=10.0)
-            if resp.accepted:
-                self._point_navi_started = time.monotonic()
-                self._point_navi_seen = False
+            # Hold the heartbeat back before sending: the robot may start
+            # moving before its reply arrives, and the keepalive loop does not
+            # take the command lock.
+            previous = (self._point_navi_started, self._point_navi_seen)
+            self._point_navi_started = time.monotonic()
+            self._point_navi_seen = False
+            try:
+                resp = await self.send_command(
+                    TOPIC_CMD_POINT_NAVI, payload=payload, timeout=10.0
+                )
+            except BaseException:
+                self._point_navi_started, self._point_navi_seen = previous
+                raise
+            if not resp.accepted:
+                self._point_navi_started, self._point_navi_seen = previous
             return resp
 
     async def stop_point_navigation(self) -> CommandResponse:

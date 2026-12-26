@@ -33,6 +33,7 @@ def _client(working_status: WorkingStatus = WorkingStatus.DOCKED) -> NarwalClien
         compressed_map=b"\x01",
     )
     client.send_command = AsyncMock(return_value=CommandResponse(result_code=1))
+    client.fetch_map = AsyncMock(return_value=client.state.map_data)
     return client
 
 
@@ -78,7 +79,7 @@ async def test_go_to_point_refused_during_work(status: WorkingStatus) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("point", [(5.0, 100.0), (50.0, 221.0), (110.0, 30.0)])
+@pytest.mark.parametrize("point", [(-1.0, 100.0), (50.0, 200.0), (100.0, 30.0)])
 async def test_go_to_point_rejects_points_outside_the_map(point) -> None:
     client = _client()
     with pytest.raises(ValueError, match="outside"):
@@ -195,4 +196,69 @@ async def test_refused_trip_keeps_the_heartbeat() -> None:
     client = _client()
     client.send_command = AsyncMock(return_value=CommandResponse(result_code=2))
     await client.go_to_point(50.0, 100.0)
+    assert client._point_navi_started is None
+
+
+@pytest.mark.asyncio
+async def test_go_to_point_converts_camera_grid_to_world() -> None:
+    """Camera rooms/vacuum_position are world minus origin; the robot wants world."""
+    client = _client()
+    await client.go_to_point(50.0, 100.0)
+    decoded, _ = blackboxprotobuf.decode_message(
+        client.send_command.await_args.kwargs["payload"]
+    )
+    assert _float(decoded["5"]["1"]["1"]) == pytest.approx(60.0)
+    assert _float(decoded["5"]["1"]["2"]) == pytest.approx(120.0)
+
+
+@pytest.mark.asyncio
+async def test_go_to_point_uses_the_freshly_fetched_floor() -> None:
+    """A floor switched in the app must not leave the old bounds in use."""
+    client = _client()
+    new_floor = MapData(
+        width=300, height=300, resolution=60, origin_x=-42, origin_y=-139,
+        compressed_map=b"\x01",
+    )
+    client.fetch_map = AsyncMock(return_value=new_floor)
+    await client.go_to_point(250.0, 250.0)  # outside the cached 100x200 map
+    client.fetch_map.assert_awaited_once()
+    assert client.state.map_data is new_floor
+    decoded, _ = blackboxprotobuf.decode_message(
+        client.send_command.await_args.kwargs["payload"]
+    )
+    assert _float(decoded["5"]["1"]["1"]) == pytest.approx(208.0)
+    assert _float(decoded["5"]["1"]["2"]) == pytest.approx(111.0)
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_is_held_back_while_the_request_is_in_flight() -> None:
+    client = _client()
+    seen: list[bool] = []
+
+    async def _send(*_args, **_kwargs):
+        seen.append(client._point_navi_quiet())
+        return CommandResponse(result_code=1)
+
+    client.send_command = AsyncMock(side_effect=_send)
+    await client.go_to_point(50.0, 100.0)
+    assert seen == [True]
+    assert client._point_navi_started is not None
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_hold_is_restored_when_the_robot_refuses() -> None:
+    client = _client()
+    client.send_command = AsyncMock(
+        return_value=CommandResponse(result_code=CommandResult.NOT_APPLICABLE)
+    )
+    await client.go_to_point(50.0, 100.0)
+    assert client._point_navi_started is None
+
+
+@pytest.mark.asyncio
+async def test_heartbeat_hold_is_restored_when_sending_fails() -> None:
+    client = _client()
+    client.send_command = AsyncMock(side_effect=TimeoutError)
+    with pytest.raises(TimeoutError):
+        await client.go_to_point(50.0, 100.0)
     assert client._point_navi_started is None
