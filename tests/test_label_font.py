@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import inspect
 from unittest.mock import MagicMock
 
+import pytest
 from PIL import ImageFont
 
 from narwal_client.map_renderer import _load_font
@@ -30,6 +32,10 @@ def test_bitmap_fallback_on_old_pillow() -> None:
     assert image_font.load_default.call_args_list[-1].args == ()
 
 
+@pytest.mark.skipif(
+    "size" not in inspect.signature(ImageFont.load_default).parameters,
+    reason="Pillow < 10.1 has no scalable built-in font",
+)
 def test_real_fallback_font_follows_the_size() -> None:
     """With the real Pillow the fallback glyphs grow with the requested size."""
 
