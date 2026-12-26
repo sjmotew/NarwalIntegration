@@ -217,6 +217,9 @@
       "show_furniture": {
         "name": "Mostrar muebles"
       },
+      "vision_layer": {
+        "name": "Mostrar obstáculos detectados"
+      },
       "show_furniture_labels": {
         "name": "Mostrar nombres de muebles"
       },

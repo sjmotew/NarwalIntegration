@@ -226,6 +226,9 @@
       "show_furniture": {
         "name": "Show furniture"
       },
+      "vision_layer": {
+        "name": "Show detected obstacles"
+      },
       "show_furniture_labels": {
         "name": "Show furniture labels"
       },

@@ -217,6 +217,9 @@
       "show_furniture": {
         "name": "家具を表示"
       },
+      "vision_layer": {
+        "name": "検出した障害物を表示"
+      },
       "show_furniture_labels": {
         "name": "家具のラベルを表示"
       },
