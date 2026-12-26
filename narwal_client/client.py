@@ -1053,6 +1053,9 @@ class NarwalClient:
     # wake handler via a fresh TCP connection.
     _WAKE_RECONNECT_THRESHOLD = 2
 
+    # Duration (s) of the last subscription request sent.
+    _last_sub_duration: float = float("inf")
+
     def _topic_subscription_schedule(self) -> tuple[int, float]:
         """Return (request duration s, renewal interval s) for the robot's state.
 
@@ -1076,6 +1079,7 @@ class NarwalClient:
         try:
             duration, _ = self._topic_subscription_schedule()
             payload = self._build_topic_subscription(duration)
+            self._last_sub_duration = duration
             await self._send_unawaited(TOPIC_CMD_ACTIVE_ROBOT, payload)
             _LOGGER.debug("Topic subscription renewed")
             return True
@@ -1137,6 +1141,9 @@ class NarwalClient:
                 # that a docked robot is left alone, it has to stand on its own
                 # or the subscription lapses and the entity freezes (#73).
                 _, resub_interval = self._topic_subscription_schedule()
+                # Renew before the request actually sent runs out: after a
+                # 60 s request off the dock, docking must not wait 8 min.
+                resub_interval = min(resub_interval, self._last_sub_duration / 2)
                 if (
                     last_resub_time is None
                     or time.monotonic() - last_resub_time > resub_interval

@@ -3470,6 +3470,44 @@ class TestDockedRobotIsLeftAlone:
         renew.assert_awaited()
 
     @pytest.mark.asyncio
+    async def test_docking_renews_before_the_short_request_runs_out(self) -> None:
+        """A 60 s request sent off the dock is renewed after 30 s once docked."""
+        import blackboxprotobuf
+
+        client = self._quiet_client(docked=False)
+        clock = {"now": self.FAKE_NOW}
+        sent: list[int] = []
+        ticks = {"n": 0}
+        real_sleep = asyncio.sleep
+
+        async def fake_send(topic, payload, *args, **kwargs):
+            decoded, _ = blackboxprotobuf.decode_message(payload)
+            if topic == "common/active_robot_publish":
+                sent.append(decoded.get("2", 0))
+
+        async def fake_sleep(delay: float, *args, **kwargs):
+            ticks["n"] += 1
+            if ticks["n"] == 2:
+                # Docked right after the 60 s request went out.
+                client.state.working_status = WorkingStatus.DOCKED
+            clock["now"] += 15
+            if ticks["n"] > 4:
+                client._connected.clear()
+            await real_sleep(0)
+
+        with patch.object(client, "_send_unawaited", side_effect=fake_send):
+            with patch.object(client, "_send_wake_burst", AsyncMock()):
+                with patch(
+                    "narwal_client.client.time.monotonic", side_effect=lambda: clock["now"]
+                ):
+                    with patch("narwal_client.client.asyncio.sleep", fake_sleep):
+                        await client._keepalive_loop()
+
+        subs = [ms for ms in sent if ms]
+        assert subs[0] == 60_000
+        assert 600_000 in subs, "docking must renew within the 60 s request"
+
+    @pytest.mark.asyncio
     async def test_first_subscription_fires_on_a_freshly_booted_host(self) -> None:
         """Renewal must not depend on time.monotonic() being a large number.
 
