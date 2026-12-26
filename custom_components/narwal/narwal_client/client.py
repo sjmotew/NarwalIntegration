@@ -202,6 +202,11 @@ def _has_generic_dock_stop_proof(state: NarwalState) -> bool:
     return state.is_docked and state.has_dock_presence_signal
 
 
+#: Seconds a go-to-point route may wait for the TELECONTROL status that
+#: confirms its trip; the robot can send the route first.
+POINT_NAVI_PLAN_UNCONFIRMED_HOLD = 30.0
+
+
 @dataclass
 class RoomCleanSettings:
     """Clean parameters for a single room in a custom clean task."""
@@ -426,6 +431,11 @@ class NarwalClient:
         self._point_navi_supported: bool | None = None
         self._point_navi_started: float | None = None
         self._point_navi_seen = False
+        # When the current route arrived, and whether its trip was confirmed
+        # by a TELECONTROL status. The robot may send the route before the
+        # status message, so an unconfirmed route is kept for a short while.
+        self._point_navi_plan_at: float | None = None
+        self._point_navi_plan_confirmed = False
 
     def _full_topic(self, short_topic: str) -> str:
         """Build the full topic path."""
@@ -868,13 +878,22 @@ class NarwalClient:
             self._update_from_display_map_broadcast(decoded)
         elif short_topic == TOPIC_POINT_NAVI_PLAN:
             self.state.point_navi_plan = parse_point_navi_plan(decoded)
-        if (
-            self.state.point_navi_plan
-            and self.state.working_status != WorkingStatus.TELECONTROL
-        ):
-            # The trip is over; a later joystick session also reports
-            # TELECONTROL and must not bring the old route back.
-            self.state.point_navi_plan = ()
+            self._point_navi_plan_at = time.monotonic()
+            self._point_navi_plan_confirmed = False
+        if self.state.point_navi_plan:
+            if self.state.working_status == WorkingStatus.TELECONTROL:
+                self._point_navi_plan_confirmed = True
+            elif self._point_navi_plan_confirmed or (
+                self._point_navi_plan_at is None
+                or time.monotonic() - self._point_navi_plan_at
+                > POINT_NAVI_PLAN_UNCONFIRMED_HOLD
+            ):
+                # The trip is over (or never started); a later joystick
+                # session also reports TELECONTROL and must not bring the
+                # old route back. A route that arrived ahead of the trip's
+                # TELECONTROL status is kept until the status catches up.
+                self.state.point_navi_plan = ()
+                self._point_navi_plan_confirmed = False
         if self.on_state_update:
             self.on_state_update(self.state)
 
