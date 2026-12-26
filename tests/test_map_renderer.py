@@ -581,3 +581,31 @@ def test_smoothing_preserves_interiors_and_alpha():
     assert out.getpixel((10, 90)) == (255, 255, 255, 255)
     assert out.getpixel((90, 10))[3] == 0
     assert len(out.getchannel("A").getcolors()) > 2
+
+
+def test_smoothing_keeps_room_colors_and_thin_wall():
+    from PIL import Image
+
+    from narwal_client.map_renderer import _smooth_floor
+
+    left, right, wall = (200, 60, 60, 255), (60, 60, 200, 255), (40, 40, 40, 255)
+
+    def near(pixel, color, tol=12):
+        return all(abs(a - b) <= tol for a, b in zip(pixel, color, strict=True))
+
+    grid = Image.new("RGBA", (11, 10))
+    for y in range(10):
+        for x in range(11):
+            grid.putpixel((x, y), left if x < 5 else wall if x == 5 else right)
+    out = _smooth_floor(grid, 5)
+    assert out.size == (55, 50)
+    # Room interiors keep their exact colors instead of blending.
+    assert out.getpixel((10, 25)) == left
+    assert out.getpixel((45, 25)) == right
+    # The one-cell wall stays visible as a stripe between the rooms
+    # (small tolerance for Lanczos ringing on the final downscale).
+    for y in (5, 25, 45):
+        assert all(near(out.getpixel((x, y)), wall) for x in range(26, 29))
+    # No room color bleeds across the wall.
+    assert not any(near(out.getpixel((x, 25)), right, 40) for x in range(25))
+    assert not any(near(out.getpixel((x, 25)), left, 40) for x in range(30, 55))
