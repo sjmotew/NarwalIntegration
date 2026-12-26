@@ -75,3 +75,20 @@ def test_return_clears_when_the_next_packet_cleans_again() -> None:
     assert state.is_returning
     state.update_from_base_status({"3": {"1": 5, "6": 7}, "11": 1, "47": 2})
     assert not state.is_returning
+
+
+@pytest.mark.parametrize("evidence_only", [False, True])
+def test_contact_ends_return_without_task_packet(evidence_only: bool) -> None:
+    state = NarwalState()
+    state.update_from_base_status({"3": {"1": 4, "7": 1, "10": 2}})
+    update = (
+        state.update_dock_evidence_from_base_status
+        if evidence_only
+        else state.update_from_base_status
+    )
+    update({"11": 1, "47": 2})
+    assert state.is_returning
+    update({"11": 2, "47": 1})
+    assert not state.is_returning
+    state.update_from_base_status({"47": 1})
+    assert not state.is_returning

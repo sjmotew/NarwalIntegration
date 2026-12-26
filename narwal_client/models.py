@@ -1280,6 +1280,9 @@ class NarwalState:
             self.dock_field47_outvoted = current_field47 == 2 and not reports_off_dock
 
         if reports_off_dock or reports_docked:
+            if include_activity and reports_docked and self.has_clean_mode_home_return:
+                self.has_clean_mode_home_return = False
+                self.is_returning_to_dock = False
             if reports_docked and self.working_status == WorkingStatus.DOCKED:
                 self.is_returning_to_dock = False
             if current_presence is None and include_activity:
@@ -2063,6 +2066,13 @@ class NarwalState:
         if not isinstance(field3, dict) and (
             current_reports_docked or current_reports_off_dock
         ):
+            if (
+                current_reports_docked
+                and not current_reports_off_dock
+                and self.has_clean_mode_home_return
+            ):
+                self.has_clean_mode_home_return = False
+                self.is_returning_to_dock = False
             if current_reports_docked and self.working_status == WorkingStatus.DOCKED:
                 self.is_returning_to_dock = False
             self.dock_presence = 0
