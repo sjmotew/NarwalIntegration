@@ -61,7 +61,7 @@ through it, the per-room profiles and a scheduled multi-room automation.
 
 ## Good to know
 
-- Cleaning can only start from the dock; the robot answers `NOT_READY` otherwise.
+- Home Assistant can request a room clean from confirmed off-dock standby. If the robot answers `NOT_READY`, dock it and try again.
 - The robot accepts one client at a time, so close the Narwal app while Home Assistant is connected.
 - Only the rooms of the robot's active map are visible.
 - Fan speed is set-only; the robot does not report its current level.

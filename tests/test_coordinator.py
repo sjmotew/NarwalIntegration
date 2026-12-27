@@ -4110,3 +4110,18 @@ class TestTopicSubscriptionRenewal:
         c.client.subscribe_to_topics = AsyncMock(side_effect=RuntimeError("ws closed"))
         state = await c._async_update_data()
         assert state is c.client.state
+
+
+def test_off_dock_clean_requires_positive_idle_evidence() -> None:
+    state = NarwalState(working_status=WorkingStatus.STANDBY)
+    assert not can_prepare_clean_start(state)
+    state.dock_presence = 2
+    assert can_prepare_clean_start(state)
+    state.is_paused = True
+    assert not can_prepare_clean_start(state)
+    state.is_paused = False
+    for status in WorkingStatus:
+        state.working_status = status
+        assert state.is_off_dock_standby == (status == WorkingStatus.STANDBY)
+        if not state.is_docked:
+            assert can_prepare_clean_start(state) == (status == WorkingStatus.STANDBY)

@@ -154,7 +154,7 @@ def _robot_work_blocks_generic_dock_stop(state: NarwalState) -> bool:
     )
 
 
-def _robot_start_blocked(state: NarwalState) -> bool:
+def _robot_start_blocked(state: NarwalState, *, allow_off_dock: bool = False) -> bool:
     """Return true unless fresh state permits dispatching a robot start.
 
     Only meaningful when the robot's state actually tracks what it is doing.
@@ -163,7 +163,7 @@ def _robot_start_blocked(state: NarwalState) -> bool:
     return (
         state.has_error
         or state.working_status in (WorkingStatus.UNKNOWN, WorkingStatus.ERROR)
-        or not state.is_docked
+        or not (state.is_docked or (allow_off_dock and state.is_off_dock_standby))
         or _clean_session_context(state)
         or state.blocks_robot_start_for_dock_task
     )
@@ -1760,6 +1760,7 @@ class NarwalClient:
         self,
         room_ids: list[int],
         *,
+        allow_off_dock: bool = False,
         work_mode: WorkMode = WorkMode.VACUUM_AND_MOP,
         fan: FanLevel = FanLevel.NORMAL,
         water: MopHumidity = MopHumidity.NORMAL,
@@ -1776,9 +1777,8 @@ class NarwalClient:
         the robot undocks and wanders instead of cleaning the selected rooms.
         The CleanTask carries the active map id (get_map field 2.1).
 
-        clean/start_clean only works while docked; from STANDBY the robot
-        returns NOT_READY (4). Callers should start from the dock; this retries
-        briefly to cover the dock settling transition.
+        HA can opt into a single attempt from confirmed off-dock standby.
+        Some firmware returns NOT_READY; only retry for dock settling.
 
         Args:
             room_ids: Robot room IDs (RoomInfo.room_id), mapped from HA areas.
@@ -1789,7 +1789,7 @@ class NarwalClient:
         if not room_ids:
             return CommandResponse(result_code=CommandResult.NOT_READY)
         async with self._robot_start_lock:
-            if self._start_blocked():
+            if self._start_blocked(allow_off_dock=allow_off_dock):
                 _LOGGER.warning(
                     "start_rooms: robot or dock guard active (%s); not starting room clean",
                     self.state.active_dock_task_keys or "private",
@@ -1825,7 +1825,7 @@ class NarwalClient:
             except ValueError as err:
                 _LOGGER.warning("start_rooms: %s", err)
                 return CommandResponse(result_code=CommandResult.NOT_APPLICABLE)
-            if self._start_blocked():
+            if self._start_blocked(allow_off_dock=allow_off_dock):
                 _LOGGER.warning(
                     "start_rooms: state changed before dispatch; not starting room clean"
                 )
@@ -1839,13 +1839,13 @@ class NarwalClient:
                 if not self.state.is_docked:
                     _LOGGER.warning(
                         "start_rooms: robot not docked (status=%s); clean/start_clean "
-                        "requires the robot on the dock",
+                        "returned NOT_READY; not retrying",
                         self.state.working_status.name,
                     )
                     break
                 _LOGGER.info("start_rooms: robot docking/settling, retrying clean/start_clean")
                 await asyncio.sleep(3.0)
-                if self._start_blocked():
+                if self._start_blocked(allow_off_dock=allow_off_dock):
                     _LOGGER.warning(
                         "start_rooms: state changed before retry; not starting room clean"
                     )
@@ -2085,7 +2085,7 @@ class NarwalClient:
                 _apply_accepted_dock_stop(self.state, active_task)
             return response
 
-    def _start_blocked(self) -> bool:
+    def _start_blocked(self, *, allow_off_dock: bool = False) -> bool:
         """Return true when local state proves a start must not be dispatched.
 
         The guard reads `is_docked`, `_clean_session_context` and friends, all
@@ -2105,7 +2105,9 @@ class NarwalClient:
         these models let the robot answer, and surface its CONFLICT /
         NOT_APPLICABLE / NOT_READY if it declines.
         """
-        return self.supports_broadcasts and _robot_start_blocked(self.state)
+        return self.supports_broadcasts and _robot_start_blocked(
+            self.state, allow_off_dock=allow_off_dock
+        )
 
     async def return_to_base(self, timeout: float = COMMAND_RESPONSE_TIMEOUT) -> CommandResponse:
         """Return to charging dock."""
