@@ -57,6 +57,24 @@ def _tank_problem(attr: str, bad: frozenset[int]) -> Callable[[NarwalState], boo
     return fn
 
 
+def _error_attributes(state: Any) -> dict[str, Any]:
+    """Return the Error sensor's attributes for a field 1 fault or a field 48 pause fault."""
+    pause_fault = not state.error_codes and state.has_pause_fault
+    codes = [state.pause_fault_code] if pause_fault else list(state.error_codes)
+    attributes: dict[str, Any] = {
+        "codes": codes,
+        "codes_hex": [f"0x{code:08x}" for code in codes],
+        "level": state.error_level,
+        "detail": state.pause_fault_detail if pause_fault else state.error_detail,
+        "source": "pause_reason" if pause_fault else "error_code" if codes else None,
+    }
+    if pause_fault:
+        attributes["pause_reason"] = state.pause_fault_reason
+    if codes:
+        attributes["help_url"] = ERROR_HELP_URL_TEMPLATE.format(code=codes[0])
+    return attributes
+
+
 # Station tank/bag problem sensors. Bad-value sets come from the decoded enums
 # (RobotBaseStatus.pbenum): every named value ≥ 2 is an attention state
 # (empty / abnormal / not-installed / suggest-replace); 0=unspecified, 1=ok.
@@ -66,18 +84,11 @@ BINARY_SENSOR_DESCRIPTIONS: tuple[NarwalBinarySensorEntityDescription, ...] = (
         translation_key="error",
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
-        # base_status field 1 errorCode: empty when healthy, populated on a fault.
-        value_fn=lambda s: s.has_error if s.raw_base_status else None,
+        # base_status field 1 errorCode, or a fault carried as the pause reason of a
+        # running task in field 48 (#212): empty when healthy, populated on a fault.
+        value_fn=lambda s: (s.has_error or s.has_pause_fault) if s.raw_base_status else None,
         # Expose the fault detail (numeric code(s), severity, debug string, help link) when present.
-        attrs_fn=lambda s: {
-            "codes": s.error_codes,
-            "level": s.error_level,
-            "detail": s.error_detail,
-            **(
-                {"help_url": ERROR_HELP_URL_TEMPLATE.format(code=s.error_codes[0])}
-                if s.error_codes else {}
-            ),
-        } if s.raw_base_status else None,
+        attrs_fn=lambda s: _error_attributes(s) if s.raw_base_status else None,
     ),
     NarwalBinarySensorEntityDescription(
         key="maintenance_required",
