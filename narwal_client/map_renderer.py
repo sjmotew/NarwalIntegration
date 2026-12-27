@@ -1044,13 +1044,15 @@ def _rotated_box(
 ) -> list[tuple[float, float]]:
     """Return the four image-space corners of a box turned by ``angle``.
 
-    The robot stores each obstacle's rotation in degrees, counter-clockwise
-    in world space (ObstacleInfo.angle, field 4). The image's Y axis points
-    down, so the angle is negated to keep the turn counter-clockwise on
-    screen. That direction is unconfirmed: every map seen so far has only
-    right angles, where both directions draw the same box (#216).
+    The robot stores each obstacle's rotation in degrees (ObstacleInfo.angle,
+    field 4). A positive angle turns the box clockwise on screen (image Y
+    points down), which matches the app: on a Flow 2, chair and sofa backs
+    line up only that way (#216, #230). A missing or non-finite angle draws
+    the box unturned rather than failing the whole map.
     """
-    rad = math.radians(-(angle or 0.0))
+    if angle is None or not math.isfinite(angle):
+        angle = 0.0
+    rad = math.radians(angle)
     cos_a, sin_a = math.cos(rad), math.sin(rad)
     return [
         (cx + dx * cos_a - dy * sin_a, cy + dx * sin_a + dy * cos_a)

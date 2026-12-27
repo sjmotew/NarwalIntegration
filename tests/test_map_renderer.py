@@ -9,6 +9,7 @@ Covers MAP-01 (map rendering pipeline) validation gaps:
 from __future__ import annotations
 
 import io
+import math
 import zlib
 
 import pytest
@@ -340,15 +341,28 @@ class TestObstacleRendering:
         assert max(xs) - min(xs) == pytest.approx(4)
         assert max(ys) - min(ys) == pytest.approx(20)
 
-    def test_rotated_box_positive_angle_turns_counter_clockwise_on_screen(self) -> None:
-        """Pins the assumed direction: positive = counter-clockwise as seen.
+    def test_rotated_box_positive_angle_turns_clockwise_on_screen(self) -> None:
+        """Positive = clockwise as seen, matching the app (#216, #230).
 
-        Unconfirmed against the app (#216). The box's right-hand edge midpoint
-        must move up the image (smaller y) for a positive angle.
+        Image Y points down, so the box's right-hand edge midpoint must move
+        down the image (larger y) for a positive angle.
         """
         corners = _rotated_box(100, 100, 10, 2, 45.0)
         right_mid_y = (corners[1][1] + corners[2][1]) / 2
-        assert right_mid_y < 100
+        assert right_mid_y > 100
+
+    @pytest.mark.parametrize("angle", [None, math.inf, -math.inf, math.nan])
+    def test_rotated_box_missing_or_non_finite_angle_is_unturned(
+        self, angle: float | None
+    ) -> None:
+        corners = _rotated_box(100, 100, 10, 2, angle)
+        assert corners == [(90, 98), (110, 98), (110, 102), (90, 102)]
+
+    @pytest.mark.parametrize("angle", [math.inf, math.nan])
+    def test_non_finite_angle_still_renders_map(self, angle: float) -> None:
+        """A corrupt angle must not stop the whole map from rendering."""
+        w, h = self._outline_extent(angle)
+        assert w > 3 * h
 
     def test_obstacle_type_colors_exist(self) -> None:
         """OBSTACLE_COLORS dict has entries for all furniture enum types."""
