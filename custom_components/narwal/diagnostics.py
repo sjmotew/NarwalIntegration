@@ -139,6 +139,9 @@ async def async_get_config_entry_diagnostics(
     device_info = state.device_info
     resolved_key = (client.topic_prefix or "").lstrip("/") or None
 
+    feature_list = await _feature_list(coordinator)
+    features = feature_list.get("features", {})
+    cloud_flag = features.get("69")
     diagnostics: dict[str, Any] = {
         "entry": {
             "version": entry.version,
@@ -162,7 +165,7 @@ async def async_get_config_entry_diagnostics(
             "last_update_success": coordinator.last_update_success,
             "has_fresh_state": coordinator.has_fresh_state,
         },
-        "feature_list": await _feature_list(coordinator),
+        "feature_list": feature_list,
         "state": {
             "working_status": int(state.working_status),
             "battery_level": state.battery_level,
@@ -181,9 +184,18 @@ async def async_get_config_entry_diagnostics(
             "terminate_reason": state.terminate_reason,
         },
         "consumables": {
-            "dust_bag_health": state.dust_bag_health,
-            "detergent_remaining": state.detergent_remaining,
-            "curing_agent_consumption_percent": state.curing_agent_consumption_percent,
+            # A missing local reading is not an empty supply. Capability 69
+            # indicates cloud support, not that every value is cloud-only.
+            "supports_cloud_consumables": (
+                bool(cloud_flag) if cloud_flag in (0, 1) else None
+            ),
+            "dust_bag_health": state.dust_bag_health if "35" in state.raw_base_status else None,
+            "detergent_remaining": (
+                state.detergent_remaining if "41" in state.raw_base_status else None
+            ),
+            "curing_agent_consumption_percent": (
+                state.curing_agent_consumption_percent if "38" in state.raw_base_status else None
+            ),
             "clean_water_tank_state": state.clean_water_tank_state,
             "sewage_tank_state": state.sewage_tank_state,
             "dust_box_state": state.dust_box_state,
