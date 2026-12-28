@@ -49,6 +49,21 @@ _MAP_CARD_ATTRIBUTES = frozenset(
 )
 
 
+
+def _planned_path_grid(state, static_map) -> tuple[tuple[float, float], ...]:
+    """Return the current go-to-point route in grid units, or nothing.
+
+    The app only draws a route for go to point (its video map listens to
+    status/point_navi_plan_traj); display_map's planningTrajectory during a
+    clean is drawn nowhere in the app, so it is not drawn here either.
+    """
+    if state.working_status != WorkingStatus.TELECONTROL or not state.point_navi_plan:
+        return ()
+    return tuple(
+        (x - static_map.origin_x, y - static_map.origin_y)
+        for x, y in state.point_navi_plan
+    )
+
 def _build_rooms_attribute(static_map) -> dict[int, dict[str, Any]]:
     """Build the ``rooms`` map-card attribute from static map data.
 
@@ -339,6 +354,7 @@ class NarwalMapCamera(NarwalEntity, Camera):
         map_zoom: float,
         room_label_points: list[tuple[str, float, float]],
         rooms: dict[int, dict[str, Any]] | None = None,
+        planned_path: list[tuple[float, float]] | None = None,
     ) -> tuple[bytes | None, dict[str, Any]]:
         """Render a frame and describe it for map cards (executor thread).
 
@@ -358,6 +374,7 @@ class NarwalMapCamera(NarwalEntity, Camera):
             map_zoom,
             room_label_points,
             trail_points,
+            planned_path,
         )
         if not png_bytes:
             return png_bytes, {}
@@ -387,6 +404,7 @@ class NarwalMapCamera(NarwalEntity, Camera):
         map_zoom: float,
         room_label_points: list[tuple[str, float, float]],
         trail_points: list[tuple[float, float]] | None = None,
+        planned_path: list[tuple[float, float]] | None = None,
     ) -> bytes | None:
         """Render dynamic map overlays in an executor thread."""
         from .narwal_client.map_renderer import render_overlay
@@ -423,6 +441,7 @@ class NarwalMapCamera(NarwalEntity, Camera):
             room_label_points,
             static_map.dock_x,
             static_map.dock_y,
+            planned_path=planned_path,
         )
 
     @callback
@@ -454,6 +473,7 @@ class NarwalMapCamera(NarwalEntity, Camera):
                 display.robot_x,
                 display.robot_y,
                 display.robot_heading,
+                _planned_path_grid(state, static_map),
                 self._trajectory_cache_key(display),
             )
         else:
@@ -596,6 +616,7 @@ class NarwalMapCamera(NarwalEntity, Camera):
                 self._map_zoom(),
                 self._room_label_points,
                 self._cached_rooms,
+                _planned_path_grid(state, static_map),
             )
 
             if png_bytes:

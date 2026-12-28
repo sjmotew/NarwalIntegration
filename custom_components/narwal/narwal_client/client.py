@@ -6,7 +6,9 @@ import asyncio
 import contextlib
 import ipaddress
 import logging
+import math
 import random
+import struct
 import time
 from collections import deque
 from collections.abc import Callable, Mapping
@@ -19,6 +21,7 @@ import websockets.exceptions
 from .const import (
     ACTIVE_CLEANING_STATUSES,
     BROADCAST_STALE_TIMEOUT,
+    CANCEL_TASK_TYPE_NAVI,
     COMMAND_RESPONSE_TIMEOUT,
     DEFAULT_PORT,
     DEFAULT_TOPIC_PREFIX,
@@ -26,6 +29,12 @@ from .const import (
     KEEPALIVE_INTERVAL,
     KNOWN_PRODUCT_KEYS,
     LATE_RESPONSE_GRACE,
+    POINT_NAVI_EXPLORE_HIGH,
+    POINT_NAVI_EXPLORE_MODES,
+    POINT_NAVI_FEATURE_FIELDS,
+    POINT_NAVI_MAX_QUIET,
+    POINT_NAVI_START_GRACE,
+    POINT_NAVI_STATUSES,
     RECONNECT_BACKOFF_FACTOR,
     RECONNECT_INITIAL_DELAY,
     RECONNECT_MAX_DELAY,
@@ -51,6 +60,7 @@ from .const import (
     TOPIC_CMD_GET_MAP,
     TOPIC_CMD_NOTIFY_APP_EVENT,
     TOPIC_CMD_PAUSE,
+    TOPIC_CMD_POINT_NAVI,
     TOPIC_CMD_RECALL,
     TOPIC_CMD_RESUME,
     TOPIC_CMD_SET_FAN_LEVEL,
@@ -60,6 +70,7 @@ from .const import (
     TOPIC_CMD_WASH_MOP,
     TOPIC_CMD_WASH_MOP_BY_ROBOT_STATUS,
     TOPIC_CMD_YELL,
+    TOPIC_POINT_NAVI_PLAN,
     UNACKNOWLEDGED_TOPICS,
     UNAWAITED_ACK_WINDOW,
     WAKE_TIMEOUT,
@@ -74,13 +85,12 @@ from .const import (
     fan_level_for_live_command,
 )
 from .models import (
-    dock_fields_report_off_dock,
+    DOCK_DRYING_TASKS,
     DOCK_TASK_DRY_DOCK_BAG,
     DOCK_TASK_DRY_DUST_BIN,
     DOCK_TASK_DRY_MOP,
     DOCK_TASK_EMPTY_DUSTBIN,
     DOCK_TASK_KEYS,
-    DOCK_DRYING_TASKS,
     DOCK_TASK_WASH_MOP,
     CommandResponse,
     DeviceInfo,
@@ -88,7 +98,9 @@ from .models import (
     MapData,
     MapDisplayData,
     NarwalState,
+    dock_fields_report_off_dock,
     feature_values,
+    parse_point_navi_plan,
 )
 from .protocol import (
     PROTOBUF_FIELD5_TAG,
@@ -125,6 +137,17 @@ def _accepted_response(response: CommandResponse) -> bool:
     """Return true for response codes that mean the robot accepted a command."""
     return response.accepted
 
+
+
+def _build_point_navi_payload(x: float, y: float, explore_mode: int) -> bytes:
+    """Encode PointNavi_Request exactly as the app's startArrivalToPoint does."""
+    # Point.x/y and PoseData.theta are float fields (PbFieldType OF, fixed32).
+    point = b"\x0d" + struct.pack("<f", x) + b"\x15" + struct.pack("<f", y)
+    pose = b"\x0a" + bytes([len(point)]) + point + b"\x15" + struct.pack("<f", 0.0)
+    payload = b"\x10\x00"  # avoidCarpetMask = 0
+    payload += b"\x20" + bytes([explore_mode])
+    payload += b"\x2a" + bytes([len(pose)]) + pose  # points[0]
+    return payload
 
 def _clean_session_context(state: NarwalState) -> bool:
     """Return true while robot-side work or its accepted-command guard is active."""
@@ -177,6 +200,11 @@ def _can_force_end_scoped_dock_task(state: NarwalState, task: str | None) -> boo
 def _has_generic_dock_stop_proof(state: NarwalState) -> bool:
     """Return true when generic force-end can only target dock-side work."""
     return state.is_docked and state.has_dock_presence_signal
+
+
+#: Seconds a go-to-point route may wait for the TELECONTROL status that
+#: confirms its trip; the robot can send the route first.
+POINT_NAVI_PLAN_UNCONFIRMED_HOLD = 30.0
 
 
 @dataclass
@@ -400,6 +428,14 @@ class NarwalClient:
         self._action_lock = asyncio.Lock()
         self._dock_task_lock = self._action_lock
         self._robot_start_lock = self._action_lock
+        self._point_navi_supported: bool | None = None
+        self._point_navi_started: float | None = None
+        self._point_navi_seen = False
+        # When the current route arrived, and whether its trip was confirmed
+        # by a TELECONTROL status. The robot may send the route before the
+        # status message, so an unconfirmed route is kept for a short while.
+        self._point_navi_plan_at: float | None = None
+        self._point_navi_plan_confirmed = False
 
     def _full_topic(self, short_topic: str) -> str:
         """Build the full topic path."""
@@ -842,6 +878,24 @@ class NarwalClient:
             self.state.update_from_timeline_status(decoded)
         elif short_topic == "map/display_map":
             self._update_from_display_map_broadcast(decoded)
+        elif short_topic == TOPIC_POINT_NAVI_PLAN:
+            self.state.point_navi_plan = parse_point_navi_plan(decoded)
+            self._point_navi_plan_at = time.monotonic()
+            self._point_navi_plan_confirmed = False
+        if self.state.point_navi_plan:
+            if self.state.working_status == WorkingStatus.TELECONTROL:
+                self._point_navi_plan_confirmed = True
+            elif self._point_navi_plan_confirmed or (
+                self._point_navi_plan_at is None
+                or time.monotonic() - self._point_navi_plan_at
+                > POINT_NAVI_PLAN_UNCONFIRMED_HOLD
+            ):
+                # The trip is over (or never started); a later joystick
+                # session also reports TELECONTROL and must not bring the
+                # old route back. A route that arrived ahead of the trip's
+                # TELECONTROL status is kept until the status catches up.
+                self.state.point_navi_plan = ()
+                self._point_navi_plan_confirmed = False
         if self.on_state_update:
             self.on_state_update(self.state)
 
@@ -1132,7 +1186,11 @@ class NarwalClient:
                     if await self._renew_topic_subscription():
                         last_resub_time = time.monotonic()
 
-                if self._robot_awake:
+                if self._robot_awake and self._point_navi_quiet():
+                    # A go-to-point trip is broadcasting, so the robot is
+                    # awake; the heartbeat would end the trip's current leg.
+                    consecutive_wake_failures = 0
+                elif self._robot_awake:
                     consecutive_wake_failures = 0
                     # Send lightweight heartbeat to keep robot awake.
                     # The Narwal app sends this continuously regardless of
@@ -1443,6 +1501,8 @@ class NarwalClient:
                 self.state.update_from_timeline_status(decoded)
             elif short_topic == "map/display_map":
                 self._update_from_display_map_broadcast(decoded)
+            elif short_topic == TOPIC_POINT_NAVI_PLAN:
+                self.state.point_navi_plan = parse_point_navi_plan(decoded)
 
         raise NarwalCommandError(
             f"No field5 response within {timeout}s"
@@ -1921,6 +1981,135 @@ class NarwalClient:
     async def cancel(self) -> CommandResponse:
         """Cancel current task."""
         return await self.send_command(TOPIC_CMD_CANCEL)
+
+    async def supports_point_navigation(self) -> bool:
+        """Return true when the app would offer "go to point" for this robot.
+
+        The app sends ``telecontrol/point_navi`` only from its live-video map,
+        which it shows when get_feature_list reports video streaming (field 54
+        supportVideoStreaming or field 62 supportAgoraVideoStreaming). The
+        answer is cached for the client's lifetime; a firmware update
+        that changes it is picked up when the integration reloads.
+        """
+        if self._point_navi_supported is None:
+            features = await self.get_feature_list()
+            self._point_navi_supported = any(
+                features.get(field) == 1
+                or any(
+                    isinstance(value, list) and field in value
+                    for value in features.values()
+                )
+                for field in POINT_NAVI_FEATURE_FIELDS
+            )
+        return self._point_navi_supported
+
+    def _point_navi_idle(self) -> bool:
+        """Mirror the app's judgeCanPointNavi: no clean, paused clean or return.
+
+        The robot may be anywhere: on the dock, idle where the last trip ended,
+        or still on a trip (the app sends a new target mid-trip).
+        """
+        state = self.state
+        return not (
+            state.is_cleaning
+            or state.is_returning
+            or state.has_assumed_robot_clean
+            or state.has_paused_clean_task_context
+            or state.working_status in ACTIVE_CLEANING_STATUSES
+            # Status 19 off the dock is the return after a clean (as in
+            # _clean_session_context); is_returning does not cover it.
+            or (
+                state.working_status == WorkingStatus.TASK_COMPLETED
+                and not state.has_current_dock_presence_signal
+            )
+        )
+
+    def _point_navi_quiet(self) -> bool:
+        """Return true while a go-to-point trip needs the app heartbeat held back.
+
+        Tested on a Flow 2 (v01.10.31.07): with the 15 s heartbeat the robot
+        stopped after every leg; without it the same trip ran to the target.
+        """
+        started = self._point_navi_started
+        if started is None:
+            return False
+        elapsed = time.monotonic() - started
+        if self.state.working_status in POINT_NAVI_STATUSES:
+            self._point_navi_seen = True
+        elif self._point_navi_seen or elapsed > POINT_NAVI_START_GRACE:
+            self._point_navi_started = None
+            return False
+        if elapsed > POINT_NAVI_MAX_QUIET:
+            self._point_navi_started = None
+            return False
+        return True
+
+    async def go_to_point(
+        self,
+        x: float,
+        y: float,
+        *,
+        explore_mode: int = POINT_NAVI_EXPLORE_HIGH,
+    ) -> CommandResponse:
+        """Drive to one point of the active map (telecontrol/point_navi).
+
+        ``x``/``y`` are map grid coordinates, the frame of the map camera's
+        ``rooms`` polygons and ``vacuum_position`` (world minus map origin).
+        They are converted to the robot's world frame before sending. The
+        active map is fetched fresh for every target, so a floor switched in
+        the app cannot leave the previous floor's origin and bounds in use.
+        The fetched map is used for this request only; the held map is left
+        to the coordinator's refresh. The payload is
+        the app's: PointNavi_Request{points: [PoseData{location, theta: 0}],
+        avoidCarpetMask: 0, exploreMode}. The app always sends exploreMode
+        HIGH (ArrivalToPoint is built with 2), so that is the default.
+        """
+        if explore_mode not in POINT_NAVI_EXPLORE_MODES:
+            raise ValueError(f"Unknown explore mode {explore_mode}")
+        if not (math.isfinite(x) and math.isfinite(y)):
+            raise ValueError("Point must be finite")
+        if not self._point_navi_idle():
+            return CommandResponse(result_code=CommandResult.NOT_APPLICABLE)
+        active = await self.fetch_map()
+        if active is None or active.width <= 0 or active.height <= 0:
+            raise ValueError("Active map unavailable; cannot place the point")
+        # Kept local on purpose: replacing the held map here would bypass the
+        # coordinator's map-change path, and the next update would then clear
+        # the saved trail of the previous floor. The regular refresh adopts it.
+        if not (0 <= x < active.width and 0 <= y < active.height):
+            raise ValueError("Point lies outside the active map")
+        payload = _build_point_navi_payload(
+            x + active.origin_x, y + active.origin_y, explore_mode
+        )
+        async with self._robot_start_lock:
+            if not self._point_navi_idle():
+                return CommandResponse(result_code=CommandResult.NOT_APPLICABLE)
+            # Hold the heartbeat back before sending: the robot may start
+            # moving before its reply arrives, and the keepalive loop does not
+            # take the command lock.
+            # A new target gets a new route; never show the previous one.
+            self.state.point_navi_plan = ()
+            previous = (self._point_navi_started, self._point_navi_seen)
+            self._point_navi_started = time.monotonic()
+            self._point_navi_seen = False
+            try:
+                resp = await self.send_command(
+                    TOPIC_CMD_POINT_NAVI, payload=payload, timeout=10.0
+                )
+            except BaseException:
+                self._point_navi_started, self._point_navi_seen = previous
+                raise
+            if not resp.accepted:
+                self._point_navi_started, self._point_navi_seen = previous
+            return resp
+
+    async def stop_point_navigation(self) -> CommandResponse:
+        """End a go-to-point trip the way the app does: task/cancel{taskType: NAVI}."""
+        self._point_navi_started = None
+        self.state.point_navi_plan = ()
+        return await self.send_command(
+            TOPIC_CMD_CANCEL, payload=bytes([0x08, CANCEL_TASK_TYPE_NAVI])
+        )
 
     async def _refresh_after_dock_stop(self) -> bool:
         """Refresh robot state after a dock stop command."""

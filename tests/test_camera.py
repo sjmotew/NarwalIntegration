@@ -182,6 +182,7 @@ def test_handle_update_replaces_pending_render_when_state_returns_to_cache() -> 
         4.0,
         6.0,
         0.0,
+        (),  # no go-to-point route
         (),
     )
     camera._cached_image = b"old"

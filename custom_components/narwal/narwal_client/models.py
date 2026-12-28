@@ -255,6 +255,30 @@ def _to_float32(val: Any) -> float | None:
     return None
 
 
+
+def parse_point_navi_plan(decoded: dict[str, Any]) -> tuple[tuple[float, float], ...]:
+    """Decode status/point_navi_plan_traj: PointNaviPlanTraj{1: planTraj [Point]}.
+
+    Point.x/y are float fields in world map units, the frame of the robot pose
+    in display_map; a coordinate of 0 is omitted on the wire. Malformed points
+    are skipped.
+    """
+    raw = decoded.get("1") if isinstance(decoded, dict) else None
+    if isinstance(raw, dict):
+        raw = [raw]
+    if not isinstance(raw, list):
+        return ()
+    points: list[tuple[float, float]] = []
+    for item in raw[:4096]:
+        if not isinstance(item, dict):
+            continue
+        x = _to_float32(item.get("1", 0)) if "1" in item else 0.0
+        y = _to_float32(item.get("2", 0)) if "2" in item else 0.0
+        if x is None or y is None or not (math.isfinite(x) and math.isfinite(y)):
+            continue
+        points.append((x, y))
+    return tuple(points)
+
 def overlay_to_grid(value: float, origin: int) -> float | None:
     """Convert a Narwal map/display_map coordinate to a grid coordinate."""
     if not math.isfinite(value):
@@ -1034,6 +1058,8 @@ class NarwalState:
     # Map
     map_data: MapData | None = None
     map_display_data: MapDisplayData | None = None
+    # Planned route of the current go-to-point leg, world map units.
+    point_navi_plan: tuple[tuple[float, float], ...] = ()
 
     # Download / upgrade status
     download_status: int = 0  # download_status field 3 (state)

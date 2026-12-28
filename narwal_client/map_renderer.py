@@ -1214,6 +1214,7 @@ def render_overlay(
     room_labels: list[tuple[str, float, float]] | None = None,
     dock_x: float | None = None,
     dock_y: float | None = None,
+    planned_path: list[tuple[float, float]] | None = None,
 ) -> bytes:
     """Draw robot position and trail on a copy of the cached base map.
 
@@ -1229,6 +1230,8 @@ def render_overlay(
         room_labels: Room label centre points in grid coordinates.
         dock_x: Dock X position in grid coordinates.
         dock_y: Dock Y position in grid coordinates.
+        planned_path: Planned go-to-point route in grid coordinates, drawn
+            dashed with a target dot, as the app's video map shows it.
 
     Returns:
         PNG bytes of the composited image.
@@ -1280,6 +1283,11 @@ def render_overlay(
                 )
             previous_point = point
 
+    if planned_path and len(planned_path) >= 2:
+        _draw_planned_path(
+            draw, [final_point(x, y) for x, y in planned_path], max(1, int(round(scale)))
+        )
+
     if room_labels:
         font = _load_font(ImageFont, ROOM_LABEL_FONT_SCALE * int(round(scale)))
         for label, grid_x, grid_y in room_labels:
@@ -1317,6 +1325,47 @@ def render_overlay(
     buf = io.BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
+
+
+PLANNED_PATH_COLOR = (66, 133, 244, 235)
+
+
+def _draw_planned_path(draw, points: list[tuple[int, int] | None], width: int) -> None:
+    """Draw a dashed route through the points and a dot at its end."""
+    dash = 4 * width
+    previous: tuple[int, int] | None = None
+    carry = 0.0  # distance into the current dash period
+    for point in points:
+        if previous is not None and point is not None:
+            length = math.dist(previous, point)
+            pos = 0.0
+            while pos < length:
+                step = min(dash - carry % dash, length - pos)
+                if (carry // dash) % 2 == 0:
+                    a = pos / length
+                    b = (pos + step) / length
+                    draw.line(
+                        [
+                            (previous[0] + (point[0] - previous[0]) * a,
+                             previous[1] + (point[1] - previous[1]) * a),
+                            (previous[0] + (point[0] - previous[0]) * b,
+                             previous[1] + (point[1] - previous[1]) * b),
+                        ],
+                        fill=PLANNED_PATH_COLOR,
+                        width=width,
+                    )
+                pos += step
+                carry += step
+        previous = point
+    end = next((p for p in reversed(points) if p is not None), None)
+    if end is not None:
+        r = 2 * width + 2
+        draw.ellipse(
+            [end[0] - r, end[1] - r, end[0] + r, end[1] + r],
+            fill=PLANNED_PATH_COLOR,
+            outline=(255, 255, 255, 255),
+            width=max(1, width // 2),
+        )
 
 
 def _apply_view_transform(
