@@ -1009,6 +1009,10 @@ class NarwalState:
     pause_fault_code: int = 0  # field 48.1[].2.2 (identity code, 0x0231xxxx family)
     pause_fault_reason: int = 0  # field 48.1[].2.1 (pause reason; 1 and 3 are not faults)
     pause_fault_detail: str = ""  # field 48.1[].2.3 (debug text)
+    # status/time_line_status closing entry (1.2 == 6): 1.5 is why the job ended.
+    # 1 = completed, 7 = ended on a fault, 9 = stopped from the app (#166, CX7
+    # capture). 0 = no close seen since the job's last non-closing entry.
+    timeline_end_reason: int = 0
     terminate_reason: int = 0  # field 15 — TaskResult of the last task (why it ended)
 
     # Station tank/bag enum states (base_status; None = not reported by this model).
@@ -2397,6 +2401,28 @@ class NarwalState:
             self.upgrade_status = int(decoded["2"])
         if "4" in decoded:
             self.upgrade_stage = int(decoded["4"])
+
+    def update_from_timeline_status(self, decoded: dict[str, Any]) -> None:
+        """Track the job-end reason from a decoded status/time_line_status push.
+
+        Field 1 is one timeline entry (a list when several arrive together). Kind
+        1.2 == 6 closes the job and 1.5 carries the reason; any other kind means a
+        job is still running, so a stale reason from the last job is dropped.
+        """
+        entries = decoded.get("1")
+        if isinstance(entries, dict):
+            entries = [entries]
+        if not isinstance(entries, list):
+            return
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            try:
+                kind = int(entry.get("2", 0))
+                reason = int(entry.get("5", 0)) if kind == 6 else 0
+            except (TypeError, ValueError):
+                continue
+            self.timeline_end_reason = reason
 
     def update_from_download_status(self, decoded: dict[str, Any]) -> None:
         """Update state from a decoded download_status message (voice/timbre pack).

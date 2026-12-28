@@ -57,6 +57,10 @@ def _tank_problem(attr: str, bad: frozenset[int]) -> Callable[[NarwalState], boo
     return fn
 
 
+# status/time_line_status closing entry, field 1.5 (#166, CX7 capture).
+_TIMELINE_END_REASONS = {1: "completed", 7: "fault", 9: "stopped_from_app"}
+
+
 def _error_attributes(state: Any) -> dict[str, Any]:
     """Return the Error sensor's attributes for a field 1 fault or a field 48 pause fault."""
     pause_fault = not state.error_codes and state.has_pause_fault
@@ -70,6 +74,10 @@ def _error_attributes(state: Any) -> dict[str, Any]:
     }
     if pause_fault:
         attributes["pause_reason"] = state.pause_fault_reason
+    if state.timeline_end_reason:
+        attributes["end_reason"] = _TIMELINE_END_REASONS.get(
+            state.timeline_end_reason, state.timeline_end_reason
+        )
     if codes:
         attributes["help_url"] = ERROR_HELP_URL_TEMPLATE.format(code=codes[0])
     return attributes

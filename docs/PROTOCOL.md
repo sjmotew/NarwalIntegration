@@ -983,8 +983,10 @@ field 1** as a message `{1: code, 2: 2, 3: text}` — for example code `0x023100
 few seconds and then goes to `{1: 1, 3: 2}`. Field 1 empties again within seconds. On
 `status/time_line_status` the job closes with **1.5 = 7**, against `1` for a normal end and `9`
 for a stop from the app. A second fault the same day (clean-water tank, `0x01010035`) arrived
-the same way and was resumable with `task/resume`. The integration does not yet surface this;
-it is the obvious shape for an error sensor.
+the same way and was resumable with `task/resume`. The Error sensor now reads field 1 (#166)
+and, from `status/time_line_status`, the closing entry (`1.2 == 6`): its `1.5` shows as the
+sensor's `end_reason` attribute (`completed` / `fault` / `stopped_from_app`). Any non-closing
+entry clears it. Cloud capture only; the fault itself has not been seen over port 9002.
 
 **Pass count is two fields — answered.** `CleanParam` tag 5 is vacuum passes and tag 6 is
 mop passes. Two app starts for the same room that differ only there show `28 02 30 01` against
