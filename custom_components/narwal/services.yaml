@@ -38,7 +38,9 @@ clean_rooms:
             - vacuum_and_mop
     freo_mind:
       name: Freo Mind (experimental)
-      description: Enable native intelligent cleaning on Flow 2 for one room in vacuum then mop mode. Use standard nominal parameters.
+      description: >-
+        Enable native intelligent cleaning on Flow 2 for one room in vacuum then mop mode.
+        Requires standard suction, normal water and mop strength, one pass, and standard route.
       default: false
       selector:
         boolean:

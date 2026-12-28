@@ -17,6 +17,7 @@ from homeassistant.exceptions import HomeAssistantError  # noqa: E402
 from custom_components.narwal import (  # noqa: E402
     FIELD_ALL_ROOMS,
     FIELD_AREAS,
+    FIELD_FREO_MIND,
     FIELD_MODE,
     FIELD_MOP_STRENGTH,
     FIELD_PASSES,
@@ -43,6 +44,7 @@ from custom_components.narwal.coordinator import (  # noqa: E402
     can_start_cleaning,
 )
 from custom_components.narwal.narwal_client import (  # noqa: E402
+    CleaningRoute,
     CommandResponse,
     CommandResult,
     FanLevel,
@@ -1057,29 +1059,52 @@ async def test_all_rooms_overrides_rooms_and_unresolvable_areas() -> None:
 
 
 @pytest.mark.parametrize(
-    "product_key,mode,rooms,error",
+    "product_key, mode, rooms, extra, error",
     [
-        ("QxMSPG6VSO", "vacuum_then_mop", [4], None),
-        ("QoEsI5qYXO", "vacuum_then_mop", [4], "only on Flow 2"),
-        ("QxMSPG6VSO", "vacuum_and_mop", [4], "requires vacuum_then_mop"),
-        ("QxMSPG6VSO", "vacuum_then_mop", [4, 7], "exactly one room"),
+        ("QxMSPG6VSO", "vacuum_then_mop", [4], {}, None),
+        ("QoEsI5qYXO", "vacuum_then_mop", [4], {}, "only on Flow 2"),
+        ("QxMSPG6VSO", "vacuum_and_mop", [4], {}, "requires vacuum_then_mop"),
+        ("QxMSPG6VSO", "vacuum_then_mop", [4, 7], {}, "exactly one room"),
+        ("QxMSPG6VSO", "vacuum_then_mop", [4], {FIELD_SUCTION: "strong"}, "suction"),
+        ("QxMSPG6VSO", "vacuum_then_mop", [4], {FIELD_WATER: "wet"}, "water"),
+        ("QxMSPG6VSO", "vacuum_then_mop", [4], {FIELD_MOP_STRENGTH: "high"}, "mop_strength"),
+        ("QxMSPG6VSO", "vacuum_then_mop", [4], {FIELD_PASSES: 2}, "passes"),
+        ("QxMSPG6VSO", "vacuum_then_mop", [4], {FIELD_ROUTE: "meticulous"}, "route"),
     ],
 )
-async def test_clean_rooms_freo_mind_scope(product_key, mode, rooms, error):
+async def test_clean_rooms_freo_mind_scope(product_key, mode, rooms, extra, error) -> None:
     coordinator = _coordinator(product_key=product_key)
+    coordinator.clean_settings.route = CleaningRoute.METICULOUS
     handler, registry = _register_clean_rooms_handler(coordinator)
     call = _clean_rooms_call()
-    call.data.update({FIELD_ROOMS: rooms, FIELD_MODE: mode, "freo_mind": True})
+    del call.data[FIELD_ROUTE]
+    call.data.update({
+        FIELD_ROOMS: rooms,
+        FIELD_MODE: mode,
+        FIELD_FREO_MIND: True,
+        FIELD_SUCTION: "standard",
+        FIELD_WATER: "normal",
+        FIELD_MOP_STRENGTH: "normal",
+        FIELD_PASSES: 1,
+        **extra,
+    })
     with (
-        patch("custom_components.narwal.service.async_extract_entity_ids", new_callable=AsyncMock,
-              return_value=["vacuum.downstairs_narwal"]),
+        patch(
+            "custom_components.narwal.service.async_extract_entity_ids",
+            new_callable=AsyncMock,
+            return_value=["vacuum.downstairs_narwal"],
+        ),
         patch("custom_components.narwal.er.async_get", return_value=registry),
     ):
         if error:
             with pytest.raises(HomeAssistantError, match=error):
                 await handler(call)
             coordinator.client.start_rooms.assert_not_awaited()
+            coordinator.async_prepare_clean_start.assert_not_awaited()
         else:
             await handler(call)
             coordinator.client.start_rooms.assert_awaited_once()
-            assert coordinator.client.start_rooms.await_args.kwargs["freo_mind"] is True
+            kwargs = coordinator.client.start_rooms.await_args.kwargs
+            assert kwargs["freo_mind"] is True
+            assert kwargs["route"] == CleaningRoute.STANDARD
+            assert kwargs["room_settings"][4].route == CleaningRoute.STANDARD

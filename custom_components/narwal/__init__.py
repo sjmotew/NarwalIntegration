@@ -498,6 +498,15 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 raise HomeAssistantError("Freo Mind is currently supported only on Flow 2")
             if call.data[FIELD_MODE] != "vacuum_then_mop":
                 raise HomeAssistantError("Freo Mind currently requires vacuum_then_mop")
+            for field, expected in (
+                (FIELD_SUCTION, "standard"),
+                (FIELD_WATER, "normal"),
+                (FIELD_MOP_STRENGTH, "normal"),
+                (FIELD_PASSES, 1),
+                (FIELD_ROUTE, "standard"),
+            ):
+                if call.data.get(field, expected) != expected:
+                    raise HomeAssistantError(f"Freo Mind currently requires {field}: {expected}")
         work_mode = WORK_MODE_OPTIONS[call.data[FIELD_MODE]]
         water = WATER_OPTIONS[call.data[FIELD_WATER]]
         mop_strength = MOP_STRENGTH_OPTIONS[call.data[FIELD_MOP_STRENGTH]]
@@ -523,7 +532,9 @@ def _async_register_services(hass: HomeAssistant) -> None:
         if freo_mind and len(room_ids) != 1:
             raise HomeAssistantError("Freo Mind currently requires exactly one room")
         fan = _suction_for_coordinator(coordinator, call.data[FIELD_SUCTION])
-        route = ROUTE_OPTIONS.get(route_label, coordinator.clean_settings.route)
+        route = ROUTE_OPTIONS.get(
+            route_label, ROUTE_OPTIONS["standard"] if freo_mind else coordinator.clean_settings.route
+        )
         requested_settings = RoomCleanSettings(
             work_mode=work_mode,
             fan=fan,
