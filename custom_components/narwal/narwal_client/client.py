@@ -838,6 +838,8 @@ class NarwalClient:
             self.state.update_from_upgrade_status(decoded)
         elif short_topic == "status/download_status":
             self.state.update_from_download_status(decoded)
+        elif short_topic == "status/time_line_status":
+            self.state.update_from_timeline_status(decoded)
         elif short_topic == "map/display_map":
             self._update_from_display_map_broadcast(decoded)
         if self.on_state_update:
@@ -1437,6 +1439,8 @@ class NarwalClient:
                 self.state.update_from_upgrade_status(decoded)
             elif short_topic == "status/download_status":
                 self.state.update_from_download_status(decoded)
+            elif short_topic == "status/time_line_status":
+                self.state.update_from_timeline_status(decoded)
             elif short_topic == "map/display_map":
                 self._update_from_display_map_broadcast(decoded)
 

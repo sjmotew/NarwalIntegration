@@ -79,6 +79,86 @@ def test_no_help_url_when_healthy() -> None:
     assert "help_url" not in desc.attrs_fn(s)
 
 
+# base_status of a Freo 20 stuck mid-clean (#212): field 1 empty, the fault is the
+# pause reason of the running clean task in field 48.
+_STUCK_FREO20 = {
+    "1": {},
+    "3": {"1": 5, "2": 1, "6": 7, "14": 1},
+    "47": 2,
+    "48": {
+        "1": [
+            {
+                "1": 1,
+                "2": {"1": 2, "2": 36765745, "3": "机器人被抱起悬空"},
+                "5": {"1": {"1": 4, "2": 2}},
+            },
+            {"2": {}, "10": {}},
+        ]
+    },
+}
+
+
+def test_pause_fault_in_field_48_turns_the_error_sensor_on() -> None:
+    """A paused task with a fault code in field 48 raises the error sensor (#212)."""
+    desc = _DESCS["error"]
+    s = NarwalState()
+    s.update_from_base_status(_STUCK_FREO20)
+    assert s.has_error is False  # field 1 stayed empty; commands are not blocked
+    assert desc.value_fn(s) is True
+    attrs = desc.attrs_fn(s)
+    assert attrs["codes"] == [0x02310031]
+    assert attrs["codes_hex"] == ["0x02310031"]
+    assert attrs["detail"] == "机器人被抱起悬空"
+    assert attrs["source"] == "pause_reason"
+    assert attrs["pause_reason"] == 2
+    assert "code=36765745" in attrs["help_url"]
+
+
+def test_pause_fault_clears_when_field_48_drops_it() -> None:
+    """Resuming or ending the task drops the pause reason, and the sensor goes off."""
+    desc = _DESCS["error"]
+    s = NarwalState()
+    s.update_from_base_status(_STUCK_FREO20)
+    assert desc.value_fn(s) is True
+    s.update_from_base_status({"1": {}, "3": {"1": 4}, "48": {"1": [{"2": {}, "10": {}}]}})
+    assert desc.value_fn(s) is False
+    s.update_from_base_status(_STUCK_FREO20)
+    s.update_from_base_status({"2": 0})  # field 48 omitted entirely
+    assert desc.value_fn(s) is False
+    assert s.pause_fault_code == 0
+
+
+@pytest.mark.parametrize("reason", [1, 3])
+def test_user_pause_and_dock_drying_pause_are_not_faults(reason: int) -> None:
+    """Reason 1 (user pause, Flow) and 3 (dust-bag drying paused, #128) stay quiet."""
+    desc = _DESCS["error"]
+    s = NarwalState()
+    s.update_from_base_status(
+        {"1": {}, "48": {"1": {"1": 1, "2": {"1": reason, "2": 36765745}, "10": {}}}}
+    )
+    assert desc.value_fn(s) is False
+
+
+def test_paused_task_without_a_code_is_not_a_fault() -> None:
+    """A pause reason with no identity code is a plain pause."""
+    desc = _DESCS["error"]
+    s = NarwalState()
+    s.update_from_base_status({"1": {}, "48": {"1": {"1": 1, "2": {"1": 2}, "5": {}}}})
+    assert desc.value_fn(s) is False
+
+
+def test_field_1_fault_gets_hex_codes_and_source() -> None:
+    """A field 1 fault keeps its attributes and gains the hex code (#166)."""
+    desc = _DESCS["error"]
+    s = NarwalState()
+    s.update_from_base_status({"1": {"1": 36765697, "2": 2, "3": "Robot Perception System Error!"}})
+    attrs = desc.attrs_fn(s)
+    assert attrs["codes_hex"] == ["0x02310001"]
+    assert attrs["source"] == "error_code"
+    assert attrs["detail"] == "Robot Perception System Error!"
+    assert s.has_error is True
+
+
 def test_consumable_alert_sensors() -> None:
     """Maintenance/replacement sensors reflect the alert lists + name attributes."""
     maint, repl = _DESCS["maintenance_required"], _DESCS["replacement_required"]
@@ -310,3 +390,50 @@ def test_unspecified_is_not_a_problem() -> None:
     s = NarwalState()
     s.update_from_base_status({"24": 0})
     assert fn(s) is False
+
+
+# status/time_line_status pushes from a CX7 fault (#166, discussion #164): the job
+# closing on the fault, a completed job, and one stopped from the app.
+_TIMELINE_CLOSE_FAULT = bytes.fromhex(
+    "0ae70108e5a2d18aaaa9eff3181006280732d201088180c41110021ac8010ae99499e8afafe7a0813a307830323331303030310ae7ad89e7baa73a4572726f7220e7baa7e588ab0ae59f9f3ae69cbae599a8e4baba2de6849fe79fa5e5ba94e794a80ae88a82e782b93ae4b8bbe68ea7e69dbf2070657263657074696f6e206e6f64650ae58e9fe59ba03a526f626f742050657263657074696f6e2053797374656d204572726f72210a5be5ba94e794a8e7b3bbe7bb9fe99499e8afafe79a84e58e9fe59ba05d3ae38090e6849fe79fa5e7b1bbe7b3bbe7bb9fe680a7e99499e8afafe3809138014003"
+)
+_TIMELINE_CLOSE_DONE = bytes.fromhex("0a1408e0c194b7a0ffeef31810062801320038014003")
+_TIMELINE_CLOSE_APP = bytes.fromhex("0a1408e8c49ff69ffaeef31810062809320038014003")
+_TIMELINE_MID_JOB = bytes.fromhex("0ae70108aecb8cbca8a9eff31810041a02081732d201088180c41110021ac8010ae99499e8afafe7a0813a307830323331303030310ae7ad89e7baa73a4572726f7220e7baa7e588ab0ae59f9f3ae69cbae599a8e4baba2de6849fe79fa5e5ba94e794a80ae88a82e782b93ae4b8bbe68ea7e69dbf2070657263657074696f6e206e6f64650ae58e9fe59ba03a526f626f742050657263657074696f6e2053797374656d204572726f72210a5be5ba94e794a8e7b3bbe7bb9fe99499e8afafe79a84e58e9fe59ba05d3ae38090e6849fe79fa5e7b1bbe7b3bbe7bb9fe680a7e99499e8afafe380914002")
+
+
+def _timeline(state: NarwalState, payload: bytes) -> None:
+    import blackboxprotobuf
+
+    decoded, _ = blackboxprotobuf.decode_message(payload)
+    state.update_from_timeline_status(decoded)
+
+
+@pytest.mark.parametrize(
+    ("payload", "reason", "label"),
+    [
+        (_TIMELINE_CLOSE_FAULT, 7, "fault"),
+        (_TIMELINE_CLOSE_DONE, 1, "completed"),
+        (_TIMELINE_CLOSE_APP, 9, "stopped_from_app"),
+    ],
+)
+def test_timeline_close_reason_reaches_the_error_attributes(
+    payload: bytes, reason: int, label: str
+) -> None:
+    s = NarwalState()
+    s.update_from_base_status(_STUCK_FREO20)
+    _timeline(s, payload)
+    assert s.timeline_end_reason == reason
+    assert _DESCS["error"].attrs_fn(s)["end_reason"] == label
+
+
+def test_timeline_reason_clears_when_the_next_job_starts() -> None:
+    s = NarwalState()
+    s.update_from_base_status(_STUCK_FREO20)
+    _timeline(s, _TIMELINE_CLOSE_FAULT)
+    _timeline(s, _TIMELINE_MID_JOB)
+    assert s.timeline_end_reason == 0
+    assert "end_reason" not in _DESCS["error"].attrs_fn(s)
+    s.update_from_timeline_status({})  # malformed push changes nothing
+    s.update_from_timeline_status({"1": "x"})
+    assert s.timeline_end_reason == 0
