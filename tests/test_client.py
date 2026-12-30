@@ -3616,3 +3616,21 @@ class TestConsumableInfoFromWire:
 
         assert client.state.maintain_items == [8, 10]
         assert client.state.replace_items == [20]
+
+
+@pytest.mark.parametrize("task", [{"1": 2, "4": 4}, {"1": 10, "10": 1}, {"1": 10, "10": 2}])
+@pytest.mark.parametrize("contact", [{"11": 1}, {"47": 2}])
+def test_off_dock_task_broadcast_with_recent_metrics(task: dict, contact: dict) -> None:
+    client = NarwalClient("127.0.0.1")
+    client._update_from_working_status_broadcast({"3": 120})
+    client._update_from_base_status_broadcast({"3": [task], **contact})
+    state = client.state
+    if task["1"] == 2:
+        assert state.is_cleaning
+        assert state.cleaning_time == 120
+        assert state.working_status == WorkingStatus.CLEANING_V2
+    else:
+        assert state.is_returning
+        assert not state.is_cleaning
+    assert not state.is_docked
+    assert state.raw_base_status["3"] == [task]

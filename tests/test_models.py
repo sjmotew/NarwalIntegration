@@ -2278,3 +2278,43 @@ class TestRoomInfoNames:
         map_data = MapData.from_response(decoded)
         names = [r.display_name for r in map_data.rooms]
         assert names == ["Master bedroom", "Bathroom 2"]
+
+
+@pytest.mark.parametrize("task", [{"1": 2, "4": 4}, {"1": 10, "10": 1}, {"1": 10, "10": 2}])
+@pytest.mark.parametrize("contact", [{}, {"11": 2}, {"11": 1, "47": 1}, {"11": 2, "47": 2}])
+def test_task_phase_requires_same_packet_off_dock_evidence(task: dict, contact: dict) -> None:
+    state = NarwalState()
+    state.update_from_base_status({"11": 1, "47": 2})
+    state.update_from_base_status({"3": task, **contact})
+    assert not state.is_cleaning
+    assert not state.is_returning
+
+
+@pytest.mark.parametrize("partial", [False, True])
+def test_recall_does_not_survive_contact_then_departure(partial: bool) -> None:
+    state = NarwalState()
+    state.update_from_base_status({"3": {"1": 10, "10": 1}, "11": 1})
+    assert state.is_returning
+    update = (state.update_dock_evidence_from_base_status if partial
+              else state.update_from_base_status)
+    update({"11": 2, "47": 1})
+    assert state.is_docked
+    assert not state.is_returning_to_dock
+    update({"11": 1})
+    assert not state.is_returning
+
+
+@pytest.mark.parametrize("extra", [{"3": 1}, {"3": 6}, {"12": 4}, {"18": 5}, {"18": 99}])
+@pytest.mark.parametrize("task", [{"1": 2, "4": 4}, {"1": 10, "10": 1}])
+def test_conflicting_station_evidence_does_not_promote_task(task: dict, extra: dict) -> None:
+    state = NarwalState()
+    state.update_from_base_status({"3": {**task, **extra}, "11": 1})
+    assert not state.is_cleaning
+    assert not state.is_returning
+
+
+@pytest.mark.parametrize("phase", [0, 3, 99, True])
+def test_recall_requires_travel_or_parking_phase(phase: int) -> None:
+    state = NarwalState()
+    state.update_from_base_status({"3": {"1": 10, "10": phase}, "11": 1})
+    assert not state.is_returning
