@@ -46,6 +46,7 @@ from .const import (
     TOPIC_CMD_GET_CURRENT_TASK,
     TOPIC_CMD_GET_DEBUG_IMAGE,
     TOPIC_CMD_GET_DEVICE_INFO,
+    TOPIC_CMD_GET_DRY_MOP_REMAIN_TIME,
     TOPIC_CMD_GET_FEATURE_LIST,
     TOPIC_CMD_GET_MAP,
     TOPIC_CMD_NOTIFY_APP_EVENT,
@@ -839,6 +840,8 @@ class NarwalClient:
             self.state.update_from_upgrade_status(decoded)
         elif short_topic == "status/download_status":
             self.state.update_from_download_status(decoded)
+        elif short_topic == "status/time_line_status":
+            self.state.update_from_timeline_status(decoded)
         elif short_topic == "map/display_map":
             self._update_from_display_map_broadcast(decoded)
         if self.on_state_update:
@@ -1438,6 +1441,8 @@ class NarwalClient:
                 self.state.update_from_upgrade_status(decoded)
             elif short_topic == "status/download_status":
                 self.state.update_from_download_status(decoded)
+            elif short_topic == "status/time_line_status":
+                self.state.update_from_timeline_status(decoded)
             elif short_topic == "map/display_map":
                 self._update_from_display_map_broadcast(decoded)
 
@@ -2200,7 +2205,7 @@ class NarwalClient:
             return False
         if not state.is_docked or _clean_session_context(state):
             return False
-        if state.has_unmapped_active_dock_task:
+        if state.has_unmapped_active_dock_task or state.has_untasked_dock_bag_work:
             return False
         if state.assumed_active_dock_task is not None:
             return False
@@ -2324,6 +2329,27 @@ class NarwalClient:
         map_data = await self.fetch_map()
         self.state.map_data = map_data
         return map_data
+
+    async def get_dry_mop_remain_time(self) -> int | None:
+        """Return the seconds of mop drying left, or 0 when the mop is not drying.
+
+        ``supply/get_dry_mop_remain_time`` answers ``{2: seconds}`` (the app's
+        ``GetDryMopRemainTime.Response.remainTime``). It also covers the automatic
+        drying after a mopping clean, which the drying timers in
+        ``status/working_status`` do not report on a Flow 2. ``None`` when the robot
+        refuses or answers without the field.
+        """
+        resp = await self.send_command(TOPIC_CMD_GET_DRY_MOP_REMAIN_TIME, timeout=8.0)
+        # The reply carries no result field when it succeeds, so code 0 is the
+        # normal answer; a refusal sets field 1 (e.g. NOT_APPLICABLE). Proto3 also
+        # omits a zero ``remainTime``: with no mop drying the robot answers an empty
+        # body (seen on a Flow 2), so a missing field 2 means 0, not "unknown".
+        if resp.result_code not in (0, CommandResult.SUCCESS):
+            return None
+        value = resp.data.get("2", 0)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            return None
+        return value
 
     async def get_all_maps(self) -> CommandResponse:
         """Download all saved/reduced maps."""

@@ -84,6 +84,15 @@
           "fully_charged": "Voll geladen",
           "not_charging": "Wird nicht geladen"
         }
+      },
+      "dry_mop_end": {
+        "name": "Mopp-Trocknung endet"
+      },
+      "dry_dust_bin_end": {
+        "name": "Staubbehälter-Trocknung endet"
+      },
+      "dry_dock_bag_end": {
+        "name": "Stationsbeutel-Trocknung endet"
       }
     },
     "binary_sensor": {
