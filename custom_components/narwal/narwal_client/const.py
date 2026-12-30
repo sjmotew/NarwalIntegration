@@ -97,6 +97,7 @@ TOPIC_CMD_RECALL = "supply/recall"
 TOPIC_CMD_WASH_MOP = "supply/wash_mop"
 TOPIC_CMD_WASH_MOP_BY_ROBOT_STATUS = "supply/wash_mop_by_robot_status"
 TOPIC_CMD_DRY_MOP = "supply/dry_mop"
+TOPIC_CMD_GET_DRY_MOP_REMAIN_TIME = "supply/get_dry_mop_remain_time"  # {2: seconds}
 TOPIC_CMD_DRY_DUST_BAG = "supply/dry_dust_bag"
 TOPIC_CMD_DRY_STATION_BAG = "supply/dry_station_bag"
 TOPIC_CMD_DUST_GATHERING = "supply/dust_gathering"
@@ -327,7 +328,7 @@ class WorkingStatus(IntEnum):
       5  = CLEANING_ALT (observed live: robot was physically stuck when reporting 5)
       7  = REMAPPING (live 2026-07-09: robot exploring/rebuilding the map; camera
            active — developer/take_picture is accepted in this state)
-      10 = DOCKED (also used for off-dock recall; see is_returning)
+      10 = DOCKED (app task name: RECALL; also used for off-dock recall, see is_returning)
       14 = CHARGED (dock-side, including mop drying)
       17 = CUSTOM_CLEANING (custom per-room clean; live-validated on Flow 2)
       19 = TASK_COMPLETED (return transition or dock-side dust gathering)

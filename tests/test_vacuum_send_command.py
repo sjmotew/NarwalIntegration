@@ -536,6 +536,7 @@ class TestTopicClassification:
             "TOPIC_CMD_GET_CURRENT_TASK",
             "TOPIC_CMD_GET_MAP",
             "TOPIC_CMD_GET_ALL_MAPS",
+            "TOPIC_CMD_GET_DRY_MOP_REMAIN_TIME",
             "TOPIC_CMD_TAKE_PICTURE",
             "TOPIC_CMD_SET_LED",
             "TOPIC_CMD_GET_DEBUG_IMAGE",

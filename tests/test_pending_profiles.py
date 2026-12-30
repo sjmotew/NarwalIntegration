@@ -34,6 +34,37 @@ def test_standby_with_observed_dock_fields_is_eligible():
     assert can_apply_pending_profiles(state)
 
 
+def test_docked_dust_gathering_dock_task_is_eligible():
+    """Dock-bag drying: status 19 with 3.18 = 4, docked for hours (Flow 2 live)."""
+    state = NarwalState()
+    state.update_from_base_status({"3": {"1": 19, "18": 4}, "11": 2, "47": 3})
+    assert state.working_status == WorkingStatus.TASK_COMPLETED
+    assert state.has_current_dock_presence_signal
+    assert can_apply_pending_profiles(state)
+
+
+def test_docked_dock_bag_sterilisation_is_eligible():
+    """3.18 = 5 is the app's STATION_BAG_STERILIZATION, the dock bag's second phase."""
+    state = NarwalState()
+    state.update_from_base_status({"3": {"1": 19, "18": 5}, "11": 2, "47": 3})
+    assert not state.has_unmapped_active_dock_task
+    assert can_apply_pending_profiles(state)
+
+
+def test_unknown_dust_gathering_status_stays_blocked():
+    state = NarwalState()
+    state.update_from_base_status({"3": {"1": 19, "18": 7}, "11": 2, "47": 3})
+    assert state.has_unmapped_active_dock_task
+    assert not can_apply_pending_profiles(state)
+
+
+def test_status_19_without_dock_presence_is_rejected():
+    """19 while returning (no dock evidence) must still block profile changes."""
+    state = NarwalState()
+    state.update_from_base_status({"3": {"1": 19}})
+    assert not can_apply_pending_profiles(state)
+
+
 @pytest.mark.parametrize("kind", ["off_dock", "paused", "returning", "cleaning", "unknown"])
 def test_non_idle_or_unconfirmed_dock_is_rejected(kind):
     state = _standby_docked()
@@ -431,3 +462,21 @@ async def test_inapplicable_global_fields_preserve_latest_values_at_commit():
     async with coordinator.dock_action_lock:
         coordinator.set_pending_profile_transaction(transaction)
     assert coordinator.clean_settings.water == MopHumidity.WET
+
+
+def test_dock_bag_sterilisation_blocks_other_dock_starts():
+    """19 + 3.18 = 5 claims no task key; no second dock task may start."""
+    activity = 5
+    from custom_components.narwal.dock_tasks import can_start_dock_task
+    from narwal_client.client import NarwalClient
+
+    state = NarwalState()
+    state.update_from_base_status({"3": {"1": 19, "18": activity}, "11": 2, "47": 3})
+    assert state.has_untasked_dock_bag_work
+    assert not can_start_dock_task(state, "wash_mop")
+    assert not can_start_dock_task(state)
+    client = NarwalClient("127.0.0.1")
+    client.state = state
+    assert not client._can_start_dock_task("wash_mop")
+    # The robot clean itself stays allowed, as in the app.
+    assert can_apply_pending_profiles(state)

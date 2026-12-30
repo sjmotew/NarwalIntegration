@@ -379,6 +379,15 @@ reason `3`, the app showing "Dust bag drying paused"
 ([#128](https://github.com/sjmotew/NarwalIntegration/issues/128)); what `3` means is unknown.
 This project first read that paused entry as a detergent alert, which was wrong.
 
+**A fault can ride in here instead of field 1** ([#212](https://github.com/sjmotew/NarwalIntegration/issues/212),
+Freo 20, fw v01.10.21.06). A Freo 20 stuck mid-clean kept field 1 empty and paused the clean
+task with `48.1[].2 = {1: 2, 2: 36765745, 3: "机器人被抱起悬空"}`: reason `2`, identity code
+`0x02310031` (same `0x0231xxxx` family as the field 1 fault in #166), and a debug text that
+reads roughly "robot lifted, wheels off the floor". The integration reads a paused entry
+(`1: 1`) with a non-zero `2.2` and a reason other than `1` or `3` as a fault and turns the Error
+sensor on, with `source: pause_reason`. Other reasons are not mapped yet; captures from low
+battery or an empty tank pause would complete the table.
+
 **Tank, bag and detergent readings on a Flow 2**
 ([#128](https://github.com/sjmotew/NarwalIntegration/issues/128), fw v01.09.09.05 to
 v01.10.31.07). Fields 39 and 41 read `1` and `100` with the dock bag reported full and the
@@ -987,8 +996,10 @@ field 1** as a message `{1: code, 2: 2, 3: text}` — for example code `0x023100
 few seconds and then goes to `{1: 1, 3: 2}`. Field 1 empties again within seconds. On
 `status/time_line_status` the job closes with **1.5 = 7**, against `1` for a normal end and `9`
 for a stop from the app. A second fault the same day (clean-water tank, `0x01010035`) arrived
-the same way and was resumable with `task/resume`. The integration does not yet surface this;
-it is the obvious shape for an error sensor.
+the same way and was resumable with `task/resume`. The Error sensor now reads field 1 (#166)
+and, from `status/time_line_status`, the closing entry (`1.2 == 6`): its `1.5` shows as the
+sensor's `end_reason` attribute (`completed` / `fault` / `stopped_from_app`). Any non-closing
+entry clears it. Cloud capture only; the fault itself has not been seen over port 9002.
 
 **Pass count is two fields — answered.** `CleanParam` tag 5 is vacuum passes and tag 6 is
 mop passes. Two app starts for the same room that differ only there show `28 02 30 01` against
