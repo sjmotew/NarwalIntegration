@@ -4110,3 +4110,20 @@ class TestTopicSubscriptionRenewal:
         c.client.subscribe_to_topics = AsyncMock(side_effect=RuntimeError("ws closed"))
         state = await c._async_update_data()
         assert state is c.client.state
+
+
+def test_zone_settings_are_live_only() -> None:
+    coordinator = _new_coordinator()
+    coordinator.data = NarwalState(working_status=WorkingStatus.CLEANING)
+    saved = coordinator.clean_settings.fan
+    settings = RoomCleanSettings(fan=FanLevel.STRONG, water=MopHumidity.WET)
+    coordinator.record_accepted_zone_start(settings)
+    assert coordinator.clean_setting_applicability_mode(live=True) == settings.work_mode
+    assert coordinator.active_clean_setting("fan") == FanLevel.STRONG
+    assert coordinator.active_clean_setting("water") == MopHumidity.WET
+    coordinator.set_active_clean_setting("fan", FanLevel.DEEP)
+    assert coordinator.active_clean_setting("fan") == FanLevel.DEEP
+    assert coordinator.clean_settings.fan == saved
+    assert not coordinator.active_room_clean_settings
+    coordinator._sync_active_clean_context(NarwalState(working_status=WorkingStatus.DOCKED))
+    assert coordinator.active_clean_setting("fan") is None

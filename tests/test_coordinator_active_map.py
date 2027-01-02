@@ -17,6 +17,7 @@ tests.ha_stubs.install()
 
 from homeassistant.exceptions import HomeAssistantError  # noqa: E402
 
+from custom_components.narwal import SERVICE_CLEAN_ZONE  # noqa: E402
 from custom_components.narwal import coordinator as coordinator_module  # noqa: E402
 from custom_components.narwal.coordinator import (  # noqa: E402
     _TRAIL_STATE_ATTRS,
@@ -32,14 +33,17 @@ from custom_components.narwal.narwal_client import (  # noqa: E402
     NarwalCommandError,
     NarwalConnectionError,
 )
+from custom_components.narwal.narwal_client.client import NarwalClient  # noqa: E402
 from narwal_client.const import WorkingStatus  # noqa: E402
 from narwal_client.models import MapData, MapDisplayData, NarwalState, RoomInfo  # noqa: E402
 from tests.test_services import (  # noqa: E402
-    _coordinator as _service_coordinator,
+    _clean_rooms_call,
+    _pending_profiles_call,
+    _register_clean_rooms_handler,
+    _register_pending_profiles_handler,
 )
 from tests.test_services import (  # noqa: E402
-    _pending_profiles_call,
-    _register_pending_profiles_handler,
+    _coordinator as _service_coordinator,
 )
 
 HELD = (1, 100)
@@ -1609,3 +1613,68 @@ async def test_a_missing_map_is_fetched_by_the_poll_as_before() -> None:
 
     coordinator.client.get_map.assert_awaited_once()
     assert calls == []
+
+
+@pytest.mark.parametrize("case", ["accepted", "oversize", "prepare", "rejected", "app"])
+async def test_zone_service_floor_switch_and_trail(case: str) -> None:
+    """Drive the registered handler through the real coordinator and client."""
+    coordinator = _coordinator(trail=True)
+    client = NarwalClient("127.0.0.1")
+    client.state = coordinator.client.state
+    client.state.update_from_base_status({"3": {"1": 10, "10": 1}})
+    client.get_status = coordinator.client.get_status
+    coordinator.client = client
+    coordinator.data = client.state
+    store = coordinator._map_display_cache_store
+    original = _stored(coordinator, HELD, b"aaaa")
+    store.data = original
+
+    async def fetch_map():
+        if case == "app":
+            client.state.working_status = WorkingStatus.CLEANING
+        return replace(_map(), width=120, height=120, origin_x=-100, origin_y=-100)
+
+    client.fetch_map = AsyncMock(side_effect=fetch_map)
+    client.send_command = AsyncMock(
+        return_value=CommandResponse(result_code=4 if case == "rejected" else 0)
+    )
+    if case == "prepare":
+        coordinator.async_prepare_clean_start = AsyncMock(return_value=False)
+    handler, registry = _register_clean_rooms_handler(coordinator, SERVICE_CLEAN_ZONE)
+    call = _clean_rooms_call()
+    del call.data["rooms"]
+    call.data["zones"] = [[-95, -90, -4, -1]] if case == "oversize" else [[0, 0, 6, 6]]
+    with (
+        patch(
+            "custom_components.narwal.service.async_extract_entity_ids",
+            new_callable=AsyncMock,
+            return_value=["vacuum.downstairs_narwal"],
+        ),
+        patch("custom_components.narwal.er.async_get", return_value=registry),
+    ):
+        if case == "accepted":
+            await handler(call)
+        else:
+            match = "too large" if case == "oversize" else "Zone clean failed"
+            with pytest.raises(HomeAssistantError, match=match):
+                await handler(call)
+
+    assert client.send_command.await_count == int(case in ("accepted", "rejected"))
+    if case == "app":
+        assert coordinator._static_map_identity(client.state) == HELD
+        assert coordinator._retained_map_identity == HELD
+        assert store.saved == []
+        return
+    assert coordinator._static_map_identity(client.state) == OTHER
+    if case == "accepted":
+        assert client.state.has_assumed_robot_clean
+        assert coordinator.active_clean_setting("passes") == 2
+        assert store.data == {}
+        return
+    assert coordinator.active_clean_work_mode is None
+    assert coordinator._retained_map_identity == OTHER
+    assert coordinator._retained_map_display is None
+    assert await coordinator.async_refresh_dock_status()
+    await asyncio.sleep(0)
+    assert store.saved == []
+    assert store.data == original
