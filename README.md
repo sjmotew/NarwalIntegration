@@ -98,3 +98,13 @@ Every release is CI-tested, deployed to a live Home Assistant instance and verif
 Unofficial, community-developed, not affiliated with or endorsed by Narwal. The protocol was
 reverse-engineered from network traffic and the Narwal app; a firmware update may break it at any
 time. No data leaves your network. Use at your own risk. [MIT](LICENSE).
+
+### Live room pass counters
+
+During active cleaning, the vacuum may expose `room_cleaned_times`, keyed by
+room ID as a string. Each entry contains the reported pass counts: `sweep`,
+`mop`, `sweep_mop` (simultaneous) and `second` (second clean).
+For example, `{"4": {"sweep": 1, "mop": 0, "sweep_mop": 0, "second": 0}}`
+does not mean room 4 is finished if mopping is still scheduled.
+The attribute is optional: firmware may omit working_status field 5.
+No polling, room-transition inference or additional commands are involved.
