@@ -30,6 +30,7 @@ from .map_geometry import (
 from .map_geometry import map_rotation as rotation_option
 from .map_geometry import map_zoom as zoom_option
 from .narwal_client.const import WorkingStatus
+from .vision import vision_obstacles
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,7 +46,7 @@ _PATH_ATTRIBUTE_TAIL_POINTS = 100
 
 # Map-card attributes change with every frame and are only useful live.
 _MAP_CARD_ATTRIBUTES = frozenset(
-    {"calibration_points", "vacuum_position", "charger", "path", "rooms"}
+    {"calibration_points", "vacuum_position", "charger", "path", "rooms", "vision_obstacles"}
 )
 
 
@@ -280,6 +281,8 @@ class NarwalMapCamera(NarwalEntity, Camera):
             }
         if rooms:
             attributes["rooms"] = rooms
+        if detections := vision_obstacles(static_map):
+            attributes["vision_obstacles"] = detections
         if not display:
             return attributes
 
@@ -435,6 +438,7 @@ class NarwalMapCamera(NarwalEntity, Camera):
         if not map_is_drawable(static_map):
             # No map, no frame: do not keep describing the previous one.
             self._map_attributes = {}
+            self._cache_key = ()
             self._cached_rooms = {}
             self.async_write_ha_state()
             return
@@ -458,6 +462,12 @@ class NarwalMapCamera(NarwalEntity, Camera):
             )
         else:
             new_key = (placement, map_options_key, view_options_key)
+
+        # VisionObs can change without a new placement, timestamp or robot pose.
+        # Key only the bounded public projection; keep the base map reusable.
+        if detections := vision_obstacles(static_map):
+            signature = tuple((d["label_id"], d["x"], d["y"]) for d in detections)
+            new_key = (*new_key, signature)
 
         if new_key == self._cache_key and self._cached_image:
             if self._render_task is not None and not self._render_task.done():
