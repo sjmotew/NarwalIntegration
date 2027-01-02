@@ -359,3 +359,16 @@ class TestStartRooms:
             result = await client.start_rooms([5])
         mock_send.assert_awaited_once()
         assert result.result_code == CommandResult.CONFLICT
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("code", [CommandResult.SUCCESS, CommandResult.NOT_READY])
+async def test_confirmed_standby_dispatches_once(code: CommandResult) -> None:
+    client = NarwalClient("127.0.0.1")
+    client.state.update_from_base_status({"3": {"1": 1}, "11": 1, "47": 2})
+    client.state.map_data = MagicMock(map_id=1)
+    with patch.object(client, "send_command", new_callable=AsyncMock) as send:
+        send.return_value = CommandResponse(result_code=code)
+        response = await client.start_rooms([5], allow_off_dock=True)
+        assert response.result_code == code
+        send.assert_awaited_once()

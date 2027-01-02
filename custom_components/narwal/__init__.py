@@ -534,6 +534,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
             client = coordinator.client
             resp = await client.start_rooms(
                 room_ids,
+                **({"allow_off_dock": True} if client.state.is_off_dock_standby else {}),
                 work_mode=requested_settings.work_mode,
                 fan=requested_settings.fan,
                 water=requested_settings.water,

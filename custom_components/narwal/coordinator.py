@@ -426,8 +426,7 @@ def can_start_cleaning(state: NarwalState | None) -> bool:
     if has_blocking_error(state) or state.working_status == WorkingStatus.UNKNOWN:
         return False
     return (
-        state.is_docked
-        and not is_clean_session_context(state)
+        not is_clean_session_context(state)
         and can_start_robot_clean(state)
     )
 

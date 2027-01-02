@@ -1309,6 +1309,20 @@ class NarwalState:
             self.has_current_dock_presence_signal = reports_docked
 
     @property
+    def is_off_dock_standby(self) -> bool:
+        """Positive idle and location evidence, not just missing dock data."""
+        return (
+            self.working_status == WorkingStatus.STANDBY
+            and self.has_explicit_off_dock_signal
+            and not self.is_docked
+            and not self.is_paused
+            and not self.is_station_active
+            and not self.active_dock_task_keys
+            and not self.has_unmapped_active_dock_task
+            and self.assumed_active_dock_task is None
+        )
+
+    @property
     def is_docked(self) -> bool:
         """True when on dock: DOCKED(10), CHARGED(14), DOCKED_V2(2), or dock field signals.
 

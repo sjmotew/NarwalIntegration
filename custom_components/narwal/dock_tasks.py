@@ -150,7 +150,7 @@ def can_start_robot_clean(state: NarwalState | None) -> bool:
         return False
     if state.working_status == WorkingStatus.UNKNOWN:
         return False
-    if not state.is_docked or is_clean_session_context(state):
+    if not (state.is_docked or state.is_off_dock_standby) or is_clean_session_context(state):
         return False
     if state.has_unmapped_active_dock_task or state.assumed_active_dock_task is not None:
         return False

@@ -695,6 +695,10 @@ class NarwalVacuum(NarwalEntity, RestoreEntity, StateVacuumEntity):
                 raise HomeAssistantError("Narwal clean cannot be started right now")
             resp = await self.coordinator.client.start_rooms(
                 room_ids,
+                **(
+                    {"allow_off_dock": True}
+                    if self.coordinator.client.state.is_off_dock_standby else {}
+                ),
                 work_mode=settings.work_mode,
                 fan=settings.fan,
                 water=settings.water,
@@ -1137,6 +1141,10 @@ class NarwalVacuum(NarwalEntity, RestoreEntity, StateVacuumEntity):
             )
             resp = await self.coordinator.client.start_rooms(
                 room_ids,
+                **(
+                    {"allow_off_dock": True}
+                    if self.coordinator.client.state.is_off_dock_standby else {}
+                ),
                 work_mode=settings.work_mode,
                 fan=settings.fan,
                 water=settings.water,
@@ -1160,7 +1168,7 @@ class NarwalVacuum(NarwalEntity, RestoreEntity, StateVacuumEntity):
                 "Room clean failed: %s (code=%s), rooms=%s. "
                 "CONFLICT means robot is busy (cleaning, returning, or docked cycle in progress). "
                 "NOT_APPLICABLE means robot cannot clean right now. "
-                "Try again after the robot is idle on the dock.",
+                "Try again after the robot is idle; some firmware requires docking.",
                 result_name, resp.result_code, room_ids,
             )
             raise HomeAssistantError(
