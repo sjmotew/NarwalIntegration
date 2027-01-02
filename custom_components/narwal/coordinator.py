@@ -3341,7 +3341,9 @@ class NarwalCoordinator(DataUpdateCoordinator[NarwalState]):
         ):
             return False
         response = await self.client.stop_dock_task(blocker)
-        if not response.accepted:
+        # "Nothing to end" means the task had already finished while our state
+        # still showed it: treat it as stopped and let the refresh decide.
+        if not response.accepted and not response.nothing_to_end:
             return False
         self._sync_active_clean_context(self.client.state)
         self.async_set_updated_data(self.client.state)

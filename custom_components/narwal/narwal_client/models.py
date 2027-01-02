@@ -1012,6 +1012,9 @@ class CommandResponse:
     data: dict[str, Any] = field(default_factory=dict)
     raw_payload: bytes = b""
     dock_status_freshness: DockStatusFreshness | None = None
+    # Set when a scoped task/force_end answer said "nothing to end" for every
+    # item: the robot had no such task running, so nothing was stopped.
+    nothing_to_end: bool = False
 
     @property
     def success(self) -> bool:
