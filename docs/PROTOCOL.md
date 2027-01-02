@@ -373,20 +373,48 @@ Field 3 sub-fields:
 
 **Field 48 is a task list.** `48.1` is one entry, or a list. The number of an entry's
 sub-field names the task: `5` clean, `10` dust-bag drying, `14` dust-cabinet disinfection,
-`15` mop drying. `1: 1` marks a paused task, with a reason code in `2.1`. Reason `1` was a
+`15` mop drying. `1: 1` marks a paused task, with a value in `2.1`. Value `1` was a
 pause from the user on a Flow (fw v01.09.06.07). A Flow 2 held dust-bag drying paused with
-reason `3`, the app showing "Dust bag drying paused"
+value `3`, the app showing "Dust bag drying paused"
 ([#128](https://github.com/sjmotew/NarwalIntegration/issues/128)); what `3` means is unknown.
-This project first read that paused entry as a detergent alert, which was wrong.
+This project first read that paused entry as a detergent alert, which was wrong. `2.1` is
+most likely the health level of the code in `2.2`, not a pause reason: the Flow 2 firmware
+config has `kErrorLevel = 2` ([#77](https://github.com/sjmotew/NarwalIntegration/issues/77)),
+and on a Freo Z10 Ultra it matched the level in field 1.2 for the same fault.
 
 **A fault can ride in here instead of field 1** ([#212](https://github.com/sjmotew/NarwalIntegration/issues/212),
 Freo 20, fw v01.10.21.06). A Freo 20 stuck mid-clean kept field 1 empty and paused the clean
-task with `48.1[].2 = {1: 2, 2: 36765745, 3: "机器人被抱起悬空"}`: reason `2`, identity code
+task with `48.1[].2 = {1: 2, 2: 36765745, 3: "机器人被抱起悬空"}`: level `2`, identity code
 `0x02310031` (same `0x0231xxxx` family as the field 1 fault in #166), and a debug text that
 reads roughly "robot lifted, wheels off the floor". The integration reads a paused entry
-(`1: 1`) with a non-zero `2.2` and a reason other than `1` or `3` as a fault and turns the Error
-sensor on, with `source: pause_reason`. Other reasons are not mapped yet; captures from low
-battery or an empty tank pause would complete the table.
+(`1: 1`) with a non-zero `2.2` and a level other than `1` or `3` as a fault and turns the Error
+sensor on, with `source: paused_task`. A capture from a low-battery pause is still missing.
+
+**Station tank faults while washing the mop**
+([#77](https://github.com/sjmotew/NarwalIntegration/issues/77), Freo Z10 Ultra, fw v01.07.01.02,
+each recorded once from broadcasts, decoded log, no raw bytes).
+
+- Clean water, `0x01010037`: field 23 read `2` for about three seconds and field 1 carried the
+  code for about as long. Both were back to normal while the fault was still open. From then
+  on only `48.1.2 = {1: 2, 2: 16842807, 3: text}` reported it, for more than five minutes.
+- Sewage, `0x01010036`: field 24 read `2` until shortly before the job went on, and field 1 and
+  `48.1.2` both carried the code.
+- `48.1.2` disappeared together with the pause (`3.2`) both times, so it most likely ends when
+  the job resumes, not when the tank is refilled.
+
+The same code family in the app and the Flow 2 firmware config, read by Xento and not recorded
+here unless listed above:
+
+| Code | Name | Meaning |
+|---|---|---|
+| `0x01010034` | `kCleanWaterTankUninstall` | clean-water tank not in place |
+| `0x01010035` | `kCleanWaterTankEmpty` | clean-water tank empty |
+| `0x01010036` | `kSewageTankAbnormal` | sewage tank full or not in place |
+| `0x01010037` | `kCleanWaterTankEmptyNoHall` | clean-water tank empty or not in place, for stations without a hall sensor |
+
+The tank sensors turn on for these codes in field 1 or `48.1.2`, in addition to fields 23 and 24.
+A Freo Z Ultra (CX7) sent no code at all for an empty clean-water tank
+([#211](https://github.com/sjmotew/NarwalIntegration/issues/211)).
 
 **Tank, bag and detergent readings on a Flow 2**
 ([#128](https://github.com/sjmotew/NarwalIntegration/issues/128), fw v01.09.09.05 to
