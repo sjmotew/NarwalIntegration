@@ -226,6 +226,9 @@
       "show_furniture": {
         "name": "Möbel anzeigen"
       },
+      "vision_layer": {
+        "name": "Hindernisse anzeigen"
+      },
       "show_furniture_labels": {
         "name": "Möbelnamen anzeigen"
       },

@@ -735,3 +735,84 @@ async def test_render_skips_a_map_that_became_undrawable(static_map: MapData | N
     camera.hass.async_add_executor_job.assert_not_called()
     camera.async_write_ha_state.assert_called_once()
     assert camera._cached_image is None
+
+
+def test_vision_map_attribute_not_furniture():
+    """Only public detections with valid grid centers, not saved or hidden objects."""
+    static = _map_with_dock()
+    static.origin_x, static.origin_y = -10, -20
+    detection = {"2": 18, "3": {"1": {"1": 1.5, "2": 0x40000000}}, "5": "private"}
+    static.raw = {"32": {"1": detection, "2": detection, "4": detection}}
+    attrs = NarwalMapCamera._map_card_attributes(static, None, 0, 1.0, 300, 240)
+    assert attrs["vision_obstacles"] == [
+        {"label": "chair_u_legs", "label_id": 18, "x": 11.5, "y": 22.0}
+    ]
+    assert "vision_obstacles" in _MAP_CARD_ATTRIBUTES
+    static.raw["32"]["2"] = [
+        None, {}, {"2": 1, "3": {"1": {"1": float("nan")}}},
+        {"2": 1, "3": {"1": {"1": -99.0}}},
+        *[dict(detection, **{"2": label}) for label in (0, 13, 200, 999, 45)],
+    ]
+    attrs = NarwalMapCamera._map_card_attributes(static, None, 0, 1.0, 300, 240)
+    assert [o["label"] for o in attrs["vision_obstacles"]] == ["unknown", "pet_bowl"]
+
+
+def test_vision_changes_invalidate_frame_even_without_creation_time():
+    state = NarwalState()
+    state.map_display_data = MapDisplayData(robot_x=4.0, robot_y=6.0)
+    camera = _camera(state)
+    camera._schedule_render = MagicMock()
+
+    def refresh(label, x, expect_render):
+        state.map_data = _floor(1, 100, 100)
+        item = {"2": label, "3": {"1": {"1": x, "2": 7.0}}}
+        state.map_data.raw = {"32": {"2": item}} if label else {}
+        camera._schedule_render.reset_mock()
+        camera._handle_coordinator_update()
+        if expect_render:
+            camera._schedule_render.assert_called_once()
+            camera._cache_key = camera._schedule_render.call_args.args[1]
+            camera._cached_image = b"png"
+        else:
+            camera._schedule_render.assert_not_called()
+
+    refresh(None, 0.0, True)
+    refresh(18, 8.0, True)
+    refresh(18, 8.0, False)
+    refresh(18, 9.0, True)
+    refresh(45, 9.0, True)
+    refresh(200, 9.0, True)
+    refresh(None, 0.0, False)
+    refresh(18, 8.0, True)
+    refresh(None, 0.0, True)
+
+
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+@pytest.mark.parametrize("zoom", [1.0, 1.5, 2.0])
+def test_vision_limit_and_grid_are_independent_of_view(rotation, zoom):
+    static = _map_with_dock()
+    items = [
+        {"2": 18, "3": {"1": {"1": 2.5 + i % 20, "2": 4.25 + i // 20}}}
+        for i in range(110)
+    ]
+    static.raw = {"32": {"2": items}}
+    width, height = (240, 300) if rotation in (90, 270) else (300, 240)
+    attrs = NarwalMapCamera._map_card_attributes(static, None, rotation, zoom, width, height)
+    assert [(d["x"], d["y"]) for d in attrs["vision_obstacles"]] == [
+        (0.5 + i % 20, 0.25 + i // 20) for i in range(100)
+    ]
+
+
+def test_marker_groups_and_base_preservation():
+    from PIL import Image
+
+    from custom_components.narwal.markers import group_obstacles, marked
+
+    assert group_obstacles([(1, 1, 1), (3, 1, 1), (1, 1, 2)], 8) == [
+        (2, 1, 1, 2), (1, 1, 2, 1)
+    ]
+    floor = _map_with_dock()
+    floor.raw = {"32": {"2": {"2": 1, "3": {"1": {"1": 10.0, "2": 15.0}}}}}
+    base = Image.new("RGBA", (300, 240))
+    assert marked(base, floor).getbbox()
+    assert base.getbbox() is None

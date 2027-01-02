@@ -111,6 +111,7 @@ MAP_OPTION_DEFAULTS: dict[str, bool] = {
     CONF_SHOW_ROOM_LABELS: True,
     CONF_SHOW_FURNITURE: False,
     CONF_SHOW_FURNITURE_LABELS: False,
+    "vision_layer": False,
 }
 
 # Map view options read from the config entry's options by camera.py and applied by
