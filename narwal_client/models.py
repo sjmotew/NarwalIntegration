@@ -1080,7 +1080,7 @@ class NarwalState:
     # while field 1 stays empty. Kept apart from ``has_error`` so a pause fault does not
     # start blocking commands the way a field 1 error does.
     pause_fault_code: int = 0  # field 48.1[].2.2 (identity code, 0x0231xxxx family)
-    pause_fault_reason: int = 0  # field 48.1[].2.1 (pause reason; 1 and 3 are not faults)
+    pause_fault_level: int = 0  # field 48.1[].2.1 (health level, 2 = error; 1 and 3 are not faults)
     pause_fault_detail: str = ""  # field 48.1[].2.3 (debug text)
     # status/time_line_status closing entry (1.2 == 6): 1.5 is why the job ended.
     # 1 = completed, 7 = ended on a fault, 9 = stopped from the app (#166, CX7
@@ -2447,22 +2447,23 @@ class NarwalState:
         self.error_detail = detail
         self.has_error = bool(codes)
 
-    # Pause reasons that are not faults: 1 = paused by the user (Flow), 3 = dust-bag
-    # drying held paused (Flow 2, #128). Anything else with an identity code is read
-    # as a fault (reason 2 came with 0x02310031, "robot lifted", on a Freo 20, #212).
-    _PAUSE_REASONS_NOT_FAULTS: ClassVar[frozenset[int]] = frozenset({1, 3})
+    # 48.1[].2.1 values that are not faults: 1 = paused by the user (Flow), 3 = dust-bag
+    # drying held paused (Flow 2, #128). The value is most likely the health level of
+    # the code next to it, not a pause reason: the Flow 2 firmware config has error = 2
+    # (#77), and every fault seen so far carries 2 (#212, #77).
+    _PAUSE_LEVELS_NOT_FAULTS: ClassVar[frozenset[int]] = frozenset({1, 3})
 
     def _parse_pause_fault(self, raw: Any) -> None:
         """Read a fault out of base_status field 48, the task list (#212).
 
-        An entry ``{1: 1, 2: {1: reason, 2: code, 3: text}, 5: ...}`` is a paused
-        task. With a non-zero identity code and a reason other than a user pause
+        An entry ``{1: 1, 2: {1: level, 2: code, 3: text}, 5: ...}`` is a paused
+        task. With a non-zero identity code and a level not listed above
         it is a fault, the same kind field 1 carries. Like field 1, an absent field
         means the fault is gone, so it is always re-read.
         """
         tasks = raw.get("1") if isinstance(raw, dict) else None
         entries = tasks if isinstance(tasks, list) else [tasks] if isinstance(tasks, dict) else []
-        code = reason = 0
+        code = level = 0
         detail = ""
         for entry in entries:
             if not isinstance(entry, dict) or entry.get("1") != 1:
@@ -2472,12 +2473,12 @@ class NarwalState:
                 continue
             try:
                 entry_code = int(pause.get("2", 0))
-                entry_reason = int(pause.get("1", 0))
+                entry_level = int(pause.get("1", 0))
             except (ValueError, TypeError):
                 continue
-            if entry_code <= 0 or entry_reason in self._PAUSE_REASONS_NOT_FAULTS:
+            if entry_code <= 0 or entry_level in self._PAUSE_LEVELS_NOT_FAULTS:
                 continue
-            code, reason = entry_code, entry_reason
+            code, level = entry_code, entry_level
             raw_detail = pause.get("3")
             if isinstance(raw_detail, bytes):
                 detail = raw_detail.decode("utf-8", errors="replace")
@@ -2485,7 +2486,7 @@ class NarwalState:
                 detail = raw_detail
             break
         self.pause_fault_code = code
-        self.pause_fault_reason = reason
+        self.pause_fault_level = level
         self.pause_fault_detail = detail
 
     @property

@@ -79,8 +79,8 @@ def test_no_help_url_when_healthy() -> None:
     assert "help_url" not in desc.attrs_fn(s)
 
 
-# base_status of a Freo 20 stuck mid-clean (#212): field 1 empty, the fault is the
-# pause reason of the running clean task in field 48.
+# base_status of a Freo 20 stuck mid-clean (#212): field 1 empty, the fault is
+# carried by the paused clean task in field 48.
 _STUCK_FREO20 = {
     "1": {},
     "3": {"1": 5, "2": 1, "6": 7, "14": 1},
@@ -109,13 +109,14 @@ def test_pause_fault_in_field_48_turns_the_error_sensor_on() -> None:
     assert attrs["codes"] == [0x02310031]
     assert attrs["codes_hex"] == ["0x02310031"]
     assert attrs["detail"] == "机器人被抱起悬空"
-    assert attrs["source"] == "pause_reason"
-    assert attrs["pause_reason"] == 2
+    assert attrs["source"] == "paused_task"
+    assert attrs["level"] == 2
+    assert "pause_reason" not in attrs
     assert "code=36765745" in attrs["help_url"]
 
 
 def test_pause_fault_clears_when_field_48_drops_it() -> None:
-    """Resuming or ending the task drops the pause reason, and the sensor goes off."""
+    """Resuming or ending the task drops the fault, and the sensor goes off."""
     desc = _DESCS["error"]
     s = NarwalState()
     s.update_from_base_status(_STUCK_FREO20)
@@ -128,19 +129,19 @@ def test_pause_fault_clears_when_field_48_drops_it() -> None:
     assert s.pause_fault_code == 0
 
 
-@pytest.mark.parametrize("reason", [1, 3])
-def test_user_pause_and_dock_drying_pause_are_not_faults(reason: int) -> None:
-    """Reason 1 (user pause, Flow) and 3 (dust-bag drying paused, #128) stay quiet."""
+@pytest.mark.parametrize("level", [1, 3])
+def test_user_pause_and_dock_drying_pause_are_not_faults(level: int) -> None:
+    """Level 1 (user pause, Flow) and 3 (dust-bag drying paused, #128) stay quiet."""
     desc = _DESCS["error"]
     s = NarwalState()
     s.update_from_base_status(
-        {"1": {}, "48": {"1": {"1": 1, "2": {"1": reason, "2": 36765745}, "10": {}}}}
+        {"1": {}, "48": {"1": {"1": 1, "2": {"1": level, "2": 36765745}, "10": {}}}}
     )
     assert desc.value_fn(s) is False
 
 
 def test_paused_task_without_a_code_is_not_a_fault() -> None:
-    """A pause reason with no identity code is a plain pause."""
+    """A pause level with no identity code is a plain pause."""
     desc = _DESCS["error"]
     s = NarwalState()
     s.update_from_base_status({"1": {}, "48": {"1": {"1": 1, "2": {"1": 2}, "5": {}}}})
@@ -437,3 +438,83 @@ def test_timeline_reason_clears_when_the_next_job_starts() -> None:
     s.update_from_timeline_status({})  # malformed push changes nothing
     s.update_from_timeline_status({"1": "x"})
     assert s.timeline_end_reason == 0
+
+
+# Station tank faults of a Freo Z10 Ultra (CX4, fw v01.07.01.02) during a mop wash,
+# reduced to the fields that matter here (#77).
+def _tank_fault(code: int, **fields: object) -> dict[str, object]:
+    return {
+        "1": {},
+        "3": {"1": 5, "2": 1, "6": 4},
+        "23": 1,
+        "24": 1,
+        "48": {"1": {"1": 1, "2": {"1": 2, "2": code, "3": "tank fault"}, "5": {}}},
+        **fields,
+    }
+
+
+_RESUMED = {"1": {}, "3": {"1": 5, "6": 4}, "23": 1, "24": 1, "48": {"1": {"5": {}}}}
+
+
+@pytest.mark.parametrize("where", ["field_1", "field_48"])
+@pytest.mark.parametrize(
+    ("code", "sensor", "other"),
+    [
+        (0x01010034, "clean_water_tank", "sewage_tank"),  # name only, not recorded
+        (0x01010035, "clean_water_tank", "sewage_tank"),  # name only, not recorded
+        (0x01010036, "sewage_tank", "clean_water_tank"),
+        (0x01010037, "clean_water_tank", "sewage_tank"),
+    ],
+)
+def test_tank_fault_code_turns_its_sensor_on(
+    code: int, sensor: str, other: str, where: str
+) -> None:
+    """Fields 23 and 24 read OK, the fault code alone names the tank (#77)."""
+    s = NarwalState()
+    if where == "field_1":
+        s.update_from_base_status({"1": {"1": code, "2": 2}, "23": 1, "24": 1})
+    else:
+        s.update_from_base_status(_tank_fault(code))
+    assert _DESCS[sensor].value_fn(s) is True
+    assert _DESCS[other].value_fn(s) is False
+
+
+def test_clean_water_fault_sequence_clears_with_field_48() -> None:
+    """The recorded order: the sensor stays on until the paused task drops the fault."""
+    code = 0x01010037
+    fn = _DESCS["clean_water_tank"].value_fn
+    s = NarwalState()
+    s.update_from_base_status({"1": {}, "23": 2, "24": 1})
+    assert fn(s) is True
+    s.update_from_base_status({"1": {"1": code, "2": 2}, "23": 2, "24": 1})
+    assert fn(s) is True
+    s.update_from_base_status(_tank_fault(code, **{"1": {"1": code, "2": 2}}))
+    assert fn(s) is True
+    s.update_from_base_status(_tank_fault(code))  # only field 48 still reports it
+    assert fn(s) is True
+    s.update_from_base_status(_RESUMED)
+    assert fn(s) is False
+
+
+def test_sewage_sensor_stays_on_until_field_48_clears() -> None:
+    """Field 24 recovers first; the sensor goes off when the job resumes."""
+    code = 0x01010036
+    fn = _DESCS["sewage_tank"].value_fn
+    s = NarwalState()
+    s.update_from_base_status(_tank_fault(code, **{"24": 2}))
+    assert fn(s) is True
+    s.update_from_base_status(_tank_fault(code))
+    assert fn(s) is True
+    s.update_from_base_status(_RESUMED)
+    assert fn(s) is False
+
+
+def test_other_faults_leave_the_tank_sensors_alone() -> None:
+    """A lifted robot (#212) is not a tank problem, and an unreported tank stays unknown."""
+    s = NarwalState()
+    s.update_from_base_status(_STUCK_FREO20)
+    assert _DESCS["clean_water_tank"].value_fn(s) is None
+    assert _DESCS["sewage_tank"].value_fn(s) is None
+    s.update_from_base_status({**_STUCK_FREO20, "23": 1, "24": 1})
+    assert _DESCS["clean_water_tank"].value_fn(s) is False
+    assert _DESCS["sewage_tank"].value_fn(s) is False

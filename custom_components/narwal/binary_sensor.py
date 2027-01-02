@@ -17,9 +17,11 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import NarwalConfigEntry
 from .const import (
+    CLEAN_WATER_TANK_FAULT_CODES,
     CONSUMABLE_MAINTAIN_ITEMS,
     CONSUMABLE_REPLACE_ITEMS,
     ERROR_HELP_URL_TEMPLATE,
+    SEWAGE_TANK_FAULT_CODES,
 )
 from .coordinator import NarwalCoordinator
 from .entity import NarwalDockEntity, NarwalEntity
@@ -45,13 +47,20 @@ def _unnamed(items: list[int], names: dict[int, str]) -> list[int]:
     return [i for i in items if i not in names]
 
 
-def _tank_problem(attr: str, bad: frozenset[int]) -> Callable[[NarwalState], bool | None]:
+def _tank_problem(
+    attr: str, bad: frozenset[int], fault_codes: frozenset[int] = frozenset()
+) -> Callable[[NarwalState], bool | None]:
     """A station tank/bag state is a problem when its enum value is one of `bad`.
+
+    An active fault whose code is in `fault_codes` is a problem too, whatever the
+    enum says: the robot can report a tank only through the fault (#77).
 
     The state attr is None when this model doesn't report that field, which
     keeps the entity unavailable rather than asserting "OK".
     """
     def fn(state: NarwalState) -> bool | None:
+        if fault_codes.intersection((*state.error_codes, state.pause_fault_code)):
+            return True
         value = getattr(state, attr)
         return None if value is None else value in bad
     return fn
@@ -68,12 +77,10 @@ def _error_attributes(state: Any) -> dict[str, Any]:
     attributes: dict[str, Any] = {
         "codes": codes,
         "codes_hex": [f"0x{code:08x}" for code in codes],
-        "level": state.error_level,
+        "level": state.pause_fault_level if pause_fault else state.error_level,
         "detail": state.pause_fault_detail if pause_fault else state.error_detail,
-        "source": "pause_reason" if pause_fault else "error_code" if codes else None,
+        "source": "paused_task" if pause_fault else "error_code" if codes else None,
     }
-    if pause_fault:
-        attributes["pause_reason"] = state.pause_fault_reason
     if state.timeline_end_reason:
         attributes["end_reason"] = _TIMELINE_END_REASONS.get(
             state.timeline_end_reason, state.timeline_end_reason
@@ -92,8 +99,8 @@ BINARY_SENSOR_DESCRIPTIONS: tuple[NarwalBinarySensorEntityDescription, ...] = (
         translation_key="error",
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
-        # base_status field 1 errorCode, or a fault carried as the pause reason of a
-        # running task in field 48 (#212): empty when healthy, populated on a fault.
+        # base_status field 1 errorCode, or a fault carried by a paused task in
+        # field 48 (#212): empty when healthy, populated on a fault.
         value_fn=lambda s: (s.has_error or s.has_pause_fault) if s.raw_base_status else None,
         # Expose the fault detail (numeric code(s), severity, debug string, help link) when present.
         attrs_fn=lambda s: _error_attributes(s) if s.raw_base_status else None,
@@ -136,7 +143,9 @@ BINARY_SENSOR_DESCRIPTIONS: tuple[NarwalBinarySensorEntityDescription, ...] = (
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
         dock_device=True,
-        value_fn=_tank_problem("clean_water_tank_state", frozenset({2, 3, 4})),
+        value_fn=_tank_problem(
+            "clean_water_tank_state", frozenset({2, 3, 4}), CLEAN_WATER_TANK_FAULT_CODES
+        ),
     ),
     NarwalBinarySensorEntityDescription(
         key="sewage_tank",
@@ -144,7 +153,7 @@ BINARY_SENSOR_DESCRIPTIONS: tuple[NarwalBinarySensorEntityDescription, ...] = (
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
         dock_device=True,
-        value_fn=_tank_problem("sewage_tank_state", frozenset({2, 3})),
+        value_fn=_tank_problem("sewage_tank_state", frozenset({2, 3}), SEWAGE_TANK_FAULT_CODES),
     ),
     NarwalBinarySensorEntityDescription(
         key="dust_box",

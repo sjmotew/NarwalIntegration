@@ -320,6 +320,21 @@ CONSUMABLE_REPLACE_ITEMS: dict[int, str] = {
     24: "inner dust box",
 }
 
+# Fault codes (field 1 or a paused task in field 48) that mean a station tank needs
+# attention. Fields 23/24 alone miss some of these: a Freo Z10 Ultra (CX4, v01.07.01.02)
+# put field 23 back to 1 after about three seconds while the fault stayed open (#77).
+# Recorded from a real robot (that Freo Z10 Ultra): 0x01010036 and 0x01010037.
+# Not recorded, names only, from the app and the Flow 2 firmware config that Xento
+# read (#77): 0x01010034 and 0x01010035.
+CLEAN_WATER_TANK_FAULT_CODES: frozenset[int] = frozenset({
+    0x01010034,  # kCleanWaterTankUninstall
+    0x01010035,  # kCleanWaterTankEmpty
+    0x01010037,  # kCleanWaterTankEmptyNoHall: empty or not in place
+})
+SEWAGE_TANK_FAULT_CODES: frozenset[int] = frozenset({
+    0x01010036,  # kSewageTankAbnormal: full or not in place
+})
+
 # Best-effort help-center deep link for a robot error code. The app's goHelpCenterByCode
 # builds <localized help base>?code=<n>&deviceId=…&lang=…; the exact base is a runtime
 # i18n value we can't read, so this is inferred from the Flow's help-center family and
