@@ -135,6 +135,8 @@ CONF_DOCK_LIGHT_SUPPORTED = "dock_light_supported"
 SERVICE_CLEAN_ROOMS = "clean_rooms"
 SERVICE_SET_PENDING_PROFILES = "set_pending_profiles"
 SERVICE_GET_TOPIC_RESPONSE = "get_topic_response"
+SERVICE_GO_TO_POINT = "go_to_point"
+SERVICE_STOP_GO_TO_POINT = "stop_go_to_point"
 
 def product_keys_for_model(label: str) -> set[str]:
     """Every product key known to belong to one selector model."""
