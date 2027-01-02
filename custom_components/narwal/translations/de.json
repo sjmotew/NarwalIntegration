@@ -312,6 +312,10 @@
         },
         "route": {
           "name": "Route"
+        },
+        "robot_order": {
+          "name": "Roboter plant die Reihenfolge",
+          "description": "Der Roboter legt die Reihenfolge der Räume selbst fest, statt der angegebenen oder gespeicherten Reihenfolge zu folgen. Nötig sind mindestens zwei Räume; ein einzelner Raum wird wie gewohnt gereinigt."
         }
       }
     },
