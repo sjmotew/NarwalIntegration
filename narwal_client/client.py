@@ -10,7 +10,7 @@ import random
 import time
 from collections import deque
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import websockets
@@ -1685,6 +1685,7 @@ class NarwalClient:
         passes: int = 1,
         route: CleaningRoute | None = None,
         room_settings: Mapping[int, RoomCleanSettings] | None = None,
+        freo_mind: bool = False,
     ) -> bytes:
         """Build a clean/start_clean request for the given rooms.
 
@@ -1704,6 +1705,8 @@ class NarwalClient:
             passes: Clean count, routed to the pass tag(s) for the mode.
             route: Optional route overlap level (tag 8).
             room_settings: Optional per-room settings keyed by robot room ID.
+            freo_mind: Enable experimental smart mode for one vacuum-then-mop room
+                with nominal settings and standard route.
         """
         import blackboxprotobuf
 
@@ -1720,6 +1723,21 @@ class NarwalClient:
             if room_settings
             else {rid: default_settings for rid in room_ids}
         )
+        if freo_mind:
+            if len(room_ids) != 1 or any(
+                s.work_mode != WorkMode.VACUUM_THEN_MOP for s in settings_by_room.values()
+            ):
+                raise ValueError("Freo Mind currently supports one room in vacuum-then-mop mode")
+            settings = settings_by_room[room_ids[0]]
+            if (
+                settings.fan != FanLevel.NORMAL
+                or settings.water != MopHumidity.NORMAL
+                or settings.mop_strength != MopStrengthLevel.NORMAL
+                or settings.passes != 1
+                or settings.route not in (None, CleaningRoute.STANDARD)
+            ):
+                raise ValueError("Freo Mind requires nominal settings and standard route")
+            settings_by_room[room_ids[0]] = replace(settings, route=CleaningRoute.STANDARD)
         task_type = self._task_type_for_settings(
             list(settings_by_room.values()),
         )
@@ -1727,6 +1745,9 @@ class NarwalClient:
         params_by_room: dict[int, dict[str, int]] = {}
         for rid, settings in settings_by_room.items():
             params_by_room[rid] = self._clean_param_for_settings(settings)
+            if freo_mind:
+                # CleanParam.enableSmartMode (tag 9), from app 2.13.90.
+                params_by_room[rid]["9"] = 1
             param_keys.update(params_by_room[rid])
 
         items = [
@@ -1736,7 +1757,7 @@ class NarwalClient:
         task = {
             "1": map_id,
             "2": items if len(items) > 1 else items[0],
-            "3": {},
+            "3": {"1": 1} if freo_mind else {},  # TaskOption.enableSmartMode (tag 1)
             "5": int(task_type),  # CleanTask.taskType
         }
         item_typedef = {
@@ -1757,7 +1778,10 @@ class NarwalClient:
         typedef = {"1": {"type": "message", "message_typedef": {
             "1": {"type": "int"},
             "2": item_typedef,
-            "3": {"type": "message", "message_typedef": {}},
+            "3": {
+                "type": "message",
+                "message_typedef": {"1": {"type": "int"}} if freo_mind else {},
+            },
             "5": {"type": "int"},
         }}}
         return blackboxprotobuf.encode_message({"1": task}, typedef)
@@ -1773,6 +1797,7 @@ class NarwalClient:
         passes: int = 1,
         route: CleaningRoute | None = None,
         room_settings: Mapping[int, RoomCleanSettings] | None = None,
+        freo_mind: bool = False,
     ) -> CommandResponse:
         """Start cleaning the given rooms via clean/start_clean.
 
@@ -1791,6 +1816,7 @@ class NarwalClient:
             work_mode, fan, water, mop_strength, passes, route: CleanParam settings —
                 see _build_start_clean_payload.
             room_settings: Optional per-room settings keyed by robot room ID.
+            freo_mind: Enable experimental smart mode with the verified nominal settings.
         """
         if not room_ids:
             return CommandResponse(result_code=CommandResult.NOT_READY)
@@ -1827,6 +1853,7 @@ class NarwalClient:
                     passes=passes,
                     route=route,
                     room_settings=room_settings,
+                    freo_mind=freo_mind,
                 )
             except ValueError as err:
                 _LOGGER.warning("start_rooms: %s", err)
