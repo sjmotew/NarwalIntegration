@@ -98,3 +98,17 @@ Every release is CI-tested, deployed to a live Home Assistant instance and verif
 Unofficial, community-developed, not affiliated with or endorsed by Narwal. The protocol was
 reverse-engineered from network traffic and the Narwal app; a firmware update may break it at any
 time. No data leaves your network. Use at your own risk. [MIT](LICENSE).
+
+### Local app plans (experimental)
+
+Use `narwal.get_saved_plans` with a vacuum target and response variable.
+Each entry in `plans` reports plan_id, map_id, name, mode and passes when
+available. Plan names are private: don't post the whole response in issues.
+Cloud-only plans may not appear.
+
+`narwal.start_saved_plan` takes the numeric `plan_id` and `map_id`. It
+does **not** select a different plan: the saved and current plan metadata
+must agree with the requested plan on the active map. See PROTOCOL §10:
+some firmware can ignore the start payload. Do not edit the plan in parallel.
+A successful command is not proof of what ran. Check the first run in person;
+do not retry on timeout without checking. No schedule or map is written.
