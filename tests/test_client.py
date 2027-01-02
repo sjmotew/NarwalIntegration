@@ -102,14 +102,25 @@ class TestNarwalClientInit:
         assert result.raw_payload == b"raw"
         mock_send.assert_awaited_once_with(TOPIC_CMD_GET_BASE_STATUS)
 
-    def test_topic_subscription_excludes_planned_route_trails(self) -> None:
-        """Map trails come only from map/display_map's native trajectory window."""
-        client = NarwalClient("10.0.0.1")
-        payload = client._build_topic_subscription()
+    def test_topic_subscription_uses_the_apps_message(self) -> None:
+        """ActiveRobotPublish{1: TopicDuration{1, 2, 3: period ms}, 2: ms}."""
+        import blackboxprotobuf
 
-        assert b"map/display_map" in payload
-        assert b"status/point_navi_plan_traj" not in payload
-        assert b"developer/planning_debug_info" not in payload
+        client = NarwalClient("10.0.0.1")
+        decoded, _ = blackboxprotobuf.decode_message(client._build_topic_subscription(60))
+        assert decoded == {"1": {"1": 2000, "2": 2000, "3": 2000}, "2": 60000}
+        # No topic names: field 1 of TopicDuration is an int, not a string.
+        assert b"map/display_map" not in client._build_topic_subscription()
+
+    def test_topic_subscription_follows_the_app_off_the_dock(self) -> None:
+        client = NarwalClient("10.0.0.1")
+        client.state.working_status = WorkingStatus.CHARGED
+        assert client.state.is_docked
+        assert client._topic_subscription_schedule() == (600, 480)
+        client.state.working_status = WorkingStatus.CLEANING
+        client.state.dock_field11 = 1
+        assert not client.state.is_docked
+        assert client._topic_subscription_schedule() == (60, 30)
 
     @pytest.mark.asyncio
     async def test_display_map_trajectory_updates_visual_data_only(self) -> None:
@@ -3457,6 +3468,73 @@ class TestDockedRobotIsLeftAlone:
                 await self._run_ticks(client)
 
         renew.assert_awaited()
+
+    @pytest.mark.asyncio
+    async def test_docking_renews_before_the_short_request_runs_out(self) -> None:
+        """A 60 s request sent off the dock is renewed after 30 s once docked."""
+        import blackboxprotobuf
+
+        client = self._quiet_client(docked=False)
+        clock = {"now": self.FAKE_NOW}
+        sent: list[int] = []
+        ticks = {"n": 0}
+        real_sleep = asyncio.sleep
+
+        async def fake_send(topic, payload, *args, **kwargs):
+            decoded, _ = blackboxprotobuf.decode_message(payload)
+            if topic == "common/active_robot_publish":
+                sent.append(decoded.get("2", 0))
+
+        async def fake_sleep(delay: float, *args, **kwargs):
+            ticks["n"] += 1
+            if ticks["n"] == 2:
+                # Docked right after the 60 s request went out.
+                client.state.working_status = WorkingStatus.DOCKED
+            clock["now"] += 15
+            if ticks["n"] > 4:
+                client._connected.clear()
+            await real_sleep(0)
+
+        with patch.object(client, "_send_unawaited", side_effect=fake_send):
+            with patch.object(client, "_send_wake_burst", AsyncMock()):
+                with patch(
+                    "narwal_client.client.time.monotonic", side_effect=lambda: clock["now"]
+                ):
+                    with patch("narwal_client.client.asyncio.sleep", fake_sleep):
+                        await client._keepalive_loop()
+
+        subs = [ms for ms in sent if ms]
+        assert subs[0] == 60_000
+        assert 600_000 in subs, "docking must renew within the 60 s request"
+
+    @pytest.mark.asyncio
+    async def test_docked_schedule_keeps_eight_minutes_after_a_long_request(self) -> None:
+        """Only a shorter request in flight shortens the docked interval."""
+        client = self._quiet_client(docked=True)
+        clock = {"now": self.FAKE_NOW}
+        ticks = {"n": 0}
+        real_sleep = asyncio.sleep
+
+        async def fake_sleep(delay: float, *args, **kwargs):
+            ticks["n"] += 1
+            clock["now"] += 15
+            if ticks["n"] > 28:  # 7 minutes
+                client._connected.clear()
+            await real_sleep(0)
+
+        async def renew() -> bool:
+            client._last_sub_duration = 600
+            return True
+
+        with patch.object(client, "_renew_topic_subscription", side_effect=renew) as mock:
+            with patch.object(client, "_send_wake_burst", AsyncMock()):
+                with patch(
+                    "narwal_client.client.time.monotonic", side_effect=lambda: clock["now"]
+                ):
+                    with patch("narwal_client.client.asyncio.sleep", fake_sleep):
+                        await client._keepalive_loop()
+
+        assert mock.await_count == 1, "a docked robot gets one request per 8 min"
 
     @pytest.mark.asyncio
     async def test_first_subscription_fires_on_a_freshly_booted_host(self) -> None:

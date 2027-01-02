@@ -897,30 +897,30 @@ class NarwalClient:
         return cls._encode_bytes_field(field_num, text.encode("utf-8"))
 
     # Broadcast topics needed for state, maps and diagnostics.
-    _ALL_BROADCAST_TOPICS = [
-        "status/robot_base_status",
-        "status/working_status",
-        "upgrade/upgrade_status",
-        "status/download_status",
-        "map/display_map",
-        "status/time_line_status",
-    ]
+    # ActiveRobotPublish as the app (2.13.90, HeartbeatGateway.sendActivateRequest)
+    # builds it: Request{1: TopicDuration, 2: publishDuration (ms)}, where
+    # TopicDuration{1: workStatus, 2: displayMap, 3: robotBaseStatus} are the
+    # broadcast periods in ms. The app asks for 2 s periods, keeps the request
+    # alive for 60 s and renews it after half of that.
+    _TOPIC_PERIOD_MS = 2000
 
     def _build_topic_subscription(self, duration: int = 600) -> bytes:
-        """Build active_robot_publish payload subscribing to ALL broadcast topics.
+        """Build the active_robot_publish request for ``duration`` seconds.
 
-        The Narwal app sends this on open to tell the robot which topics to
-        broadcast and for how long. Format: repeated field 1 = TopicDuration
-        sub-messages with {1: topic_string, 2: duration_seconds}.
+        Earlier versions sent topic names (``{1: {1: "map/display_map", 2:
+        600}}``), which is not this message: field 1 of TopicDuration is an
+        int. On a Flow 2 (v01.10.31.07) that brought no display_map during a
+        return to dock without the app open; the app's form brought one about
+        every 2 s.
         """
-        payload = b""
-        for topic in self._ALL_BROADCAST_TOPICS:
-            inner = (
-                self._encode_string_field(1, topic)
-                + self._encode_varint_field(2, duration)
-            )
-            payload += self._encode_bytes_field(1, inner)
-        return payload
+        periods = (
+            self._encode_varint_field(1, self._TOPIC_PERIOD_MS)
+            + self._encode_varint_field(2, self._TOPIC_PERIOD_MS)
+            + self._encode_varint_field(3, self._TOPIC_PERIOD_MS)
+        )
+        return self._encode_bytes_field(1, periods) + self._encode_varint_field(
+            2, max(1, int(duration)) * 1000
+        )
 
     async def subscribe_to_topics(self, duration: int = 600) -> None:
         """Send topic subscription to the robot.
@@ -1045,13 +1045,29 @@ class NarwalClient:
         return False
 
     # Topic subscription duration (seconds) and renewal interval
-    _TOPIC_SUB_DURATION = 600  # 10 minutes — matches what Narwal app sends
+    _TOPIC_SUB_DURATION = 600  # 10 minutes while docked
     _TOPIC_RESUB_INTERVAL = 480  # re-subscribe every 8 min (before 10min expiry)
+    # Off the dock the robot moves and the app's cadence applies: a 60 s
+    # request renewed every 30 s.
+    _TOPIC_ACTIVE_SUB_DURATION = 60
+    _TOPIC_ACTIVE_RESUB_INTERVAL = 30
 
     # After this many consecutive wake bursts without response (~60s),
     # force a WebSocket reconnect to try triggering the robot's deep sleep
     # wake handler via a fresh TCP connection.
     _WAKE_RECONNECT_THRESHOLD = 2
+
+    # Duration (s) of the last subscription request sent.
+    _last_sub_duration: float = float("inf")
+
+    def _topic_subscription_schedule(self) -> tuple[int, float]:
+        """Return (request duration s, renewal interval s) for the robot's state.
+
+        A docked robot is left alone (#90, #113), so it keeps the long request.
+        """
+        if self.state.is_docked:
+            return self._TOPIC_SUB_DURATION, self._TOPIC_RESUB_INTERVAL
+        return self._TOPIC_ACTIVE_SUB_DURATION, self._TOPIC_ACTIVE_RESUB_INTERVAL
 
     async def _renew_topic_subscription(self) -> bool:
         """Re-send active_robot_publish. True if it went out.
@@ -1065,7 +1081,9 @@ class NarwalClient:
         if not self._ws:
             return False
         try:
-            payload = self._build_topic_subscription(self._TOPIC_SUB_DURATION)
+            duration, _ = self._topic_subscription_schedule()
+            payload = self._build_topic_subscription(duration)
+            self._last_sub_duration = duration
             await self._send_unawaited(TOPIC_CMD_ACTIVE_ROBOT, payload)
             _LOGGER.debug("Topic subscription renewed")
             return True
@@ -1126,10 +1144,15 @@ class NarwalClient:
                 # to ride inside the awake branch and on every wake burst; now
                 # that a docked robot is left alone, it has to stand on its own
                 # or the subscription lapses and the entity freezes (#73).
+                sub_duration, resub_interval = self._topic_subscription_schedule()
+                # Renew before a shorter request already sent runs out: after
+                # a 60 s request off the dock, docking must not wait 8 min.
+                # The docked 10 min / 8 min schedule itself is left as it is.
+                if self._last_sub_duration < sub_duration:
+                    resub_interval = min(resub_interval, self._last_sub_duration / 2)
                 if (
                     last_resub_time is None
-                    or time.monotonic() - last_resub_time
-                    > self._TOPIC_RESUB_INTERVAL
+                    or time.monotonic() - last_resub_time > resub_interval
                 ):
                     if await self._renew_topic_subscription():
                         last_resub_time = time.monotonic()
