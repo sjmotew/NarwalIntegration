@@ -1039,6 +1039,32 @@ def render_map_png(
     return buf.getvalue()
 
 
+def _rotated_box(
+    cx: float, cy: float, half_w: float, half_h: float, angle: float | None
+) -> list[tuple[float, float]]:
+    """Return the four image-space corners of a box turned by ``angle``.
+
+    The robot stores each obstacle's rotation in degrees (ObstacleInfo.angle,
+    field 4). A positive angle turns the box clockwise on screen (image Y
+    points down), which matches the app: on a Flow 2, chair and sofa backs
+    line up only that way (#216, #230). A missing or non-finite angle draws
+    the box unturned rather than failing the whole map.
+    """
+    if angle is None or not math.isfinite(angle):
+        angle = 0.0
+    rad = math.radians(angle)
+    cos_a, sin_a = math.cos(rad), math.sin(rad)
+    return [
+        (cx + dx * cos_a - dy * sin_a, cy + dx * sin_a + dy * cos_a)
+        for dx, dy in (
+            (-half_w, -half_h),
+            (half_w, -half_h),
+            (half_w, half_h),
+            (-half_w, half_h),
+        )
+    ]
+
+
 def render_base_map(
     compressed: bytes,
     width: int,
@@ -1164,17 +1190,16 @@ def render_base_map(
             half_w = max(scale, int(obs.width * scale / 2))
             half_h = max(scale, int(obs.height * scale / 2))
             color = OBSTACLE_COLORS.get(obs.type_id, OBSTACLE_COLOR_DEFAULT)
-            draw.rectangle(
-                [img_x - half_w, img_y - half_h, img_x + half_w, img_y + half_h],
-                outline=color, width=max(1, scale // 2),
-            )
+            corners = _rotated_box(img_x, img_y, half_w, half_h, obs.angle)
+            draw.polygon(corners, outline=color, width=max(1, scale // 2))
             if show_obstacle_labels:
                 label = obs.display_name
                 bbox = obs_font.getbbox(label)
                 th = bbox[3] - bbox[1]
+                top = min(y for _, y in corners)
                 _draw_label(
                     draw,
-                    (img_x, img_y - half_h - th - (3 * scale)),
+                    (img_x, top - th - (3 * scale)),
                     label,
                     fill=color,
                     font=obs_font,
