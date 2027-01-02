@@ -81,6 +81,7 @@ FIELD_WATER = "water"
 FIELD_MOP_STRENGTH = "mop_strength"
 FIELD_PASSES = "passes"
 FIELD_ROUTE = "route"
+FIELD_ROBOT_ORDER = "robot_order"
 
 
 def _require_one_room_source(data: dict) -> dict:
@@ -105,6 +106,7 @@ CLEAN_ROOMS_SCHEMA = vol.All(
             vol.Optional(FIELD_MOP_STRENGTH, default="normal"): vol.In(MOP_STRENGTH_OPTIONS),
             vol.Optional(FIELD_PASSES, default=1): lambda value: _validate_pass_count(value),
             vol.Optional(FIELD_ROUTE): vol.In(ROUTE_OPTIONS),
+            vol.Optional(FIELD_ROBOT_ORDER, default=False): cv.boolean,
         }
     ),
     cv.has_at_least_one_key(FIELD_ROOMS, FIELD_AREAS, FIELD_ALL_ROOMS),
@@ -541,6 +543,7 @@ def _async_register_services(hass: HomeAssistant) -> None:
                 passes=requested_settings.passes,
                 route=requested_settings.route,
                 room_settings=room_settings,
+                robot_order=call.data.get(FIELD_ROBOT_ORDER, False),
             )
             if resp.result_code == 0:
                 result_name = "ACCEPTED"

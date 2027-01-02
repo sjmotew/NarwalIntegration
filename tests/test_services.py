@@ -20,6 +20,7 @@ from custom_components.narwal import (  # noqa: E402
     FIELD_MODE,
     FIELD_MOP_STRENGTH,
     FIELD_PASSES,
+    FIELD_ROBOT_ORDER,
     FIELD_ROOMS,
     FIELD_ROUTE,
     FIELD_SUCTION,
@@ -425,6 +426,27 @@ async def test_clean_rooms_service_starts_requested_rooms() -> None:
     assert coordinator.active_clean_work_mode == WorkMode.VACUUM_AND_MOP
     assert not can_start_cleaning(coordinator.client.state)
     coordinator.async_set_updated_data.assert_called_once_with(coordinator.client.state)
+
+
+@pytest.mark.parametrize("given, expected", [({}, False), ({FIELD_ROBOT_ORDER: True}, True)])
+async def test_clean_rooms_service_passes_robot_order(given: dict, expected: bool) -> None:
+    """The robot plans the order only when the call asks for it."""
+    coordinator = _coordinator()
+    handler, registry = _register_clean_rooms_handler(coordinator)
+    call = _clean_rooms_call()
+    call.data.update(given)
+
+    with (
+        patch(
+            "custom_components.narwal.service.async_extract_entity_ids",
+            new_callable=AsyncMock,
+            return_value=["vacuum.downstairs_narwal"],
+        ),
+        patch("custom_components.narwal.er.async_get", return_value=registry),
+    ):
+        await handler(call)
+
+    assert coordinator.client.start_rooms.await_args.kwargs["robot_order"] is expected
 
 
 async def test_clean_rooms_service_supports_legacy_entity_extractor() -> None:

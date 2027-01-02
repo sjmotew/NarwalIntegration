@@ -1754,6 +1754,7 @@ class NarwalClient:
         passes: int = 1,
         route: CleaningRoute | None = None,
         room_settings: Mapping[int, RoomCleanSettings] | None = None,
+        excluded_room_ids: list[int] | None = None,
     ) -> bytes:
         """Build a clean/start_clean request for the given rooms.
 
@@ -1773,6 +1774,10 @@ class NarwalClient:
             passes: Clean count, routed to the pass tag(s) for the mode.
             route: Optional route overlap level (tag 8).
             room_settings: Optional per-room settings keyed by robot room ID.
+            excluded_room_ids: When given (an empty list counts), send one whole-house
+                item, ZoneOption{1: 3} without zone id or order, and these rooms in
+                CleanTask.excludedRoomIds (tag 8), so the robot plans the room order.
+                Needs the same settings for every room.
         """
         import blackboxprotobuf
 
@@ -1798,16 +1803,26 @@ class NarwalClient:
             params_by_room[rid] = self._clean_param_for_settings(settings)
             param_keys.update(params_by_room[rid])
 
-        items = [
-            {"1": {"1": 1, "2": rid}, "2": params_by_room[rid], "3": idx + 1}
-            for idx, rid in enumerate(room_ids)
-        ]
-        task = {
+        items: list[dict[str, Any]]
+        if excluded_room_ids is None:
+            items = [
+                {"1": {"1": 1, "2": rid}, "2": params_by_room[rid], "3": idx + 1}
+                for idx, rid in enumerate(room_ids)
+            ]
+        else:
+            # One item carries one CleanParam, so it cannot express per-room settings.
+            params = params_by_room[room_ids[0]]
+            if any(other != params for other in params_by_room.values()):
+                raise ValueError("a whole-house item needs the same settings for every room")
+            items = [{"1": {"1": 3}, "2": params}]
+        task: dict[str, Any] = {
             "1": map_id,
             "2": items if len(items) > 1 else items[0],
             "3": {},
             "5": int(task_type),  # CleanTask.taskType
         }
+        if excluded_room_ids:
+            task["8"] = excluded_room_ids  # CleanTask.excludedRoomIds
         item_typedef = {
             "type": "message",
             "seen_repeated": True,
@@ -1828,8 +1843,42 @@ class NarwalClient:
             "2": item_typedef,
             "3": {"type": "message", "message_typedef": {}},
             "5": {"type": "int"},
+            "8": {"type": "packed_int"},
         }}}
         return blackboxprotobuf.encode_message({"1": task}, typedef)
+
+    async def _rooms_to_exclude(
+        self,
+        room_ids: list[int],
+        map_id: int,
+        room_settings: Mapping[int, RoomCleanSettings] | None,
+    ) -> list[int] | None:
+        """Return the rooms a whole-house task must skip, or None to send a room list.
+
+        The robot cleans every room that is not excluded, so the list is taken from a
+        map read now: a room missing from a stale map would be cleaned unasked.
+        """
+        if len(room_ids) < 2:
+            # A whole-house task with one room did not start on a Freo Z10 Ultra.
+            _LOGGER.debug("start_rooms: a single room is sent as a room")
+            return None
+        if room_settings and any(
+            room_settings.get(rid) != room_settings.get(room_ids[0]) for rid in room_ids
+        ):
+            _LOGGER.info("start_rooms: rooms differ in settings; keeping the given room order")
+            return None
+        try:
+            map_data = await self.fetch_map()
+        except NarwalCommandError as err:
+            _LOGGER.warning(
+                "start_rooms: map could not be read (%s); keeping the given room order", err
+            )
+            return None
+        known = {room.room_id for room in map_data.rooms if room.room_id > 0}
+        if map_data.map_id != map_id or not known.issuperset(room_ids):
+            _LOGGER.warning("start_rooms: map has changed; keeping the given room order")
+            return None
+        return sorted(known.difference(room_ids))
 
     async def start_rooms(
         self,
@@ -1842,6 +1891,7 @@ class NarwalClient:
         passes: int = 1,
         route: CleaningRoute | None = None,
         room_settings: Mapping[int, RoomCleanSettings] | None = None,
+        robot_order: bool = False,
     ) -> CommandResponse:
         """Start cleaning the given rooms via clean/start_clean.
 
@@ -1860,6 +1910,9 @@ class NarwalClient:
             work_mode, fan, water, mop_strength, passes, route: CleanParam settings —
                 see _build_start_clean_payload.
             room_settings: Optional per-room settings keyed by robot room ID.
+            robot_order: Let the robot plan the room order. Falls back to the given
+                order for a single room, for rooms with different settings, and when
+                the current map cannot be confirmed.
         """
         if not room_ids:
             return CommandResponse(result_code=CommandResult.NOT_READY)
@@ -1885,6 +1938,12 @@ class NarwalClient:
                 )
                 return CommandResponse(result_code=CommandResult.NOT_APPLICABLE)
 
+            excluded_room_ids = (
+                await self._rooms_to_exclude(room_ids, map_id, room_settings)
+                if robot_order
+                else None
+            )
+
             try:
                 payload = self._build_start_clean_payload(
                     room_ids,
@@ -1896,6 +1955,7 @@ class NarwalClient:
                     passes=passes,
                     route=route,
                     room_settings=room_settings,
+                    excluded_room_ids=excluded_room_ids,
                 )
             except ValueError as err:
                 _LOGGER.warning("start_rooms: %s", err)

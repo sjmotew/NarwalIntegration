@@ -17,7 +17,7 @@ from narwal_client.const import (
     WorkingStatus,
     WorkMode,
 )
-from narwal_client.models import CommandResponse
+from narwal_client.models import CommandResponse, MapData, RoomInfo
 
 
 def _task(payload: bytes) -> dict:
@@ -93,6 +93,35 @@ class TestBuildStartCleanPayload:
         assert [it["1"]["2"] for it in items] == [2, 12]
         assert all(it["1"]["1"] == 1 for it in items)  # zoneType = ROOM
         assert [it["3"] for it in items] == [1, 2]
+
+    def test_whole_house_item_excludes_rooms(self) -> None:
+        """excluded_room_ids sends ZoneOption {1: 3} without order, plus packed tag 8."""
+        client = NarwalClient("127.0.0.1")
+        listed = _task(client._build_start_clean_payload([2, 12], 7))
+        payload = client._build_start_clean_payload([2, 12], 7, excluded_room_ids=[3, 4])
+        task = _task(payload)
+        assert _items(task) == [{"1": {"1": 3}, "2": _items(listed)[0]["2"]}]
+        assert task["1"] == 7
+        assert task["5"] == listed["5"]
+        assert payload.endswith(bytes.fromhex("42020304"))
+
+    def test_whole_house_item_without_exclusions_omits_tag_8(self) -> None:
+        """Every room wanted: still one whole-house item, no excludedRoomIds."""
+        client = NarwalClient("127.0.0.1")
+        task = _task(client._build_start_clean_payload([2, 12], 7, excluded_room_ids=[]))
+        assert _items(task)[0]["1"] == {"1": 3}
+        assert "8" not in task
+
+    def test_whole_house_item_rejects_different_settings(self) -> None:
+        """One CleanParam cannot carry two rooms' settings."""
+        client = NarwalClient("127.0.0.1")
+        with pytest.raises(ValueError, match="same settings"):
+            client._build_start_clean_payload(
+                [2, 12],
+                7,
+                room_settings={2: RoomCleanSettings(passes=1), 12: RoomCleanSettings(passes=2)},
+                excluded_room_ids=[],
+            )
 
     def test_per_room_settings_encode_distinct_clean_params(self) -> None:
         """Each room can carry its own CleanParam in one CleanTask."""
@@ -346,6 +375,73 @@ class TestStartRooms:
         ), patch.object(client, "send_command", new_callable=AsyncMock) as mock_send:
             result = await client.start_rooms([5])
 
+        mock_send.assert_not_awaited()
+        assert result.result_code == CommandResult.NOT_APPLICABLE
+
+    async def _start_robot_order(self, rooms, *, fetched, **kwargs) -> tuple[dict, AsyncMock]:
+        """Run start_rooms(robot_order=True) against a fetched map (or its error)."""
+        client = self._client()
+        success = CommandResponse(result_code=CommandResult.SUCCESS)
+        with patch.object(
+            client, "fetch_map", new_callable=AsyncMock, side_effect=[fetched]
+        ) as fetch_map, patch.object(
+            client, "send_command", new_callable=AsyncMock, return_value=success
+        ) as mock_send:
+            assert await client.start_rooms(rooms, robot_order=True, **kwargs) is success
+        mock_send.assert_awaited_once()
+        return _task(mock_send.await_args.kwargs["payload"]), fetch_map
+
+    async def test_robot_order_excludes_the_other_rooms_of_the_current_map(self) -> None:
+        """Rooms missing from the held map are excluded too, unassigned areas are not."""
+        fetched = MapData(map_id=1, rooms=[RoomInfo(room_id=i) for i in (0, 9, 5, 2, 7)])
+        task, _ = await self._start_robot_order([5, 2], fetched=fetched)
+        assert [item["1"] for item in _items(task)] == [{"1": 3}]
+        assert "3" not in _items(task)[0]
+        assert task["8"] == "\x07\x09"  # packed varints, which the decoder shows as text
+
+    @pytest.mark.parametrize(
+        "fetched",
+        [
+            NarwalCommandError("no active map"),
+            MapData(map_id=2, rooms=[RoomInfo(room_id=5), RoomInfo(room_id=2)]),
+            MapData(map_id=1, rooms=[RoomInfo(room_id=5)]),
+        ],
+        ids=["unreadable", "other map", "room gone"],
+    )
+    async def test_robot_order_keeps_the_list_without_a_confirmed_map(self, fetched) -> None:
+        """An uncertain map must not turn into a whole-house clean."""
+        task, _ = await self._start_robot_order([5, 2], fetched=fetched)
+        assert [(item["1"]["2"], item["3"]) for item in _items(task)] == [(5, 1), (2, 2)]
+        assert "8" not in task
+
+    async def test_robot_order_keeps_the_list_for_different_settings(self) -> None:
+        """Rooms with their own settings are sent one by one, in the given order."""
+        settings = {5: RoomCleanSettings(passes=1), 2: RoomCleanSettings(passes=2)}
+        task, fetch_map = await self._start_robot_order(
+            [5, 2], fetched=MapData(map_id=1), room_settings=settings
+        )
+        assert [(item["1"]["2"], item["3"]) for item in _items(task)] == [(5, 1), (2, 2)]
+        fetch_map.assert_not_awaited()
+
+    async def test_robot_order_sends_a_single_room_as_a_room(self) -> None:
+        """A whole-house task with one room did not start on a Freo Z10 Ultra."""
+        task, fetch_map = await self._start_robot_order([5], fetched=MapData(map_id=1))
+        assert _items(task)[0]["1"] == {"1": 1, "2": 5}
+        assert "8" not in task
+        fetch_map.assert_not_awaited()
+
+    async def test_robot_order_checks_state_after_the_map_read(self) -> None:
+        """A clean that starts while the map is read blocks the dispatch."""
+        client = self._client()
+
+        async def change_state():
+            client.state.working_status = WorkingStatus.CLEANING
+            return MapData(map_id=1, rooms=[RoomInfo(room_id=5), RoomInfo(room_id=2)])
+
+        with patch.object(client, "fetch_map", side_effect=change_state), patch.object(
+            client, "send_command", new_callable=AsyncMock
+        ) as mock_send:
+            result = await client.start_rooms([5, 2], robot_order=True)
         mock_send.assert_not_awaited()
         assert result.result_code == CommandResult.NOT_APPLICABLE
 

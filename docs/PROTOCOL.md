@@ -290,6 +290,7 @@ CleanTask {
      } ]
   3: TaskOption { 1: 0, 5: 0 }  // app sends {1: 0, 5: 0}; {1: 1, 5: 0} with Freo Mind on (CX7, Discussion #164)
   5: task_type
+  8: [ room_id ]                // excludedRoomIds, packed; only with a whole-house item
 }
 ```
 
@@ -310,6 +311,34 @@ Notes that cost real debugging time:
   carries `1a 02 08 01`. Sending it empty still works.
 - **A whole-house start from the app** uses `ZoneOption {1: 3}` with no zone id and order 0,
   and the robot's task readback lists every room (same capture).
+- **Rooms can be left out of a whole-house task** with `CleanTask` field 8, a packed list of
+  room ids next to a single `ZoneOption {1: 3}` item without order. The app's generated code
+  names it `excludedRoomIds` (read by @Xento,
+  [#257](https://github.com/sjmotew/NarwalIntegration/issues/257)).
+  - Flow (v01.10.31.15), sent from Home Assistant with rooms 1 and 4 of 6 excluded: the
+    readback lists the other four as room items with an order (3, 5, 2, 6), and keeps field 8.
+    The task carried no order, so the robot planned it. The clean was stopped after the readback.
+  - Flow, one complete vacuum-and-mop run with Freo Mind, rooms 2, 4 and 5 excluded: the
+    readback and the clean report both list rooms 3, 6 and 1 in that order, and none of the 1,069
+    trail points lies in an excluded room, although their doors were open.
+  - Flow, the same rooms without Freo Mind, stopped right after the readback: same plan (3, 6, 1)
+    and field 8 kept, with the sent settings unchanged in every room.
+  - Flow 2 (v01.10.31.07), one run sent from a script, vacuum then mop with Freo Mind, rooms 3
+    and 4 of 4 excluded: accepted, only rooms 1 and 2 were cleaned, room 2 first.
+  - The app has not been seen to use the field. On the Flow it is absent from the readback of a
+    room selection, a whole-house start, and whole-house starts with a drawn no-go zone. Rooms
+    blocked by such a zone are left out of the plan without field 8. Excluding a whole room in
+    the app has not been tested.
+- **The pass count with Freo Mind varies.** In that Flow 2 run each room got 2 vacuum and 2 mop
+  passes when 1 was sent. On the Flow, in vacuum-and-mop, 1 stayed 1, also in the complete run.
+  Whether the model or the mode makes the difference is open.
+- **The number of mop washes varies too.** The complete Flow run above washed the mop once before
+  the first room and once after each of the three rooms. An earlier full clean of six rooms on the
+  same robot had fewer washes than rooms.
+- **Breaks of several minutes during a clean.** The Flow 2 run made no progress for about 6
+  minutes after the vacuum phase and about 5 minutes between the two mopped rooms. These stalls
+  are unexplained: the position was not logged. On the Flow, breaks of about 3.5 minutes were mop
+  washes including the drive (three cases), which is a likely cause but not shown for the Flow 2.
 
 ### Verified against the app's own bytes
 

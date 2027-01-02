@@ -120,6 +120,29 @@ is per map, so redo it for each floor.
 use the saved per-room profiles. Use `vacuum.start` to apply those profiles and
 the saved room selection.
 
+### Let the robot plan the order
+
+By default the robot follows the order of `rooms` or `areas`, or the saved room order for
+all rooms. With `robot_order: true` it plans the order itself, as it does for a whole-house
+clean started in the app. Rooms that are not in the call are left out.
+
+```yaml
+action: narwal.clean_rooms
+target:
+  entity_id: vacuum.narwal_flow_vacuum
+data:
+  rooms: [1, 2, 5]
+  mode: vacuum_and_mop
+  robot_order: true
+```
+
+- It needs at least two rooms. A single room is sent as a room, as before: a whole-house
+  task with one room did not start on a Freo Z10 Ultra.
+- The robot's map is read right before the start, because every room that is not excluded
+  gets cleaned. If it cannot be read, or has changed, the rooms are cleaned in the given
+  order and the log says so.
+- The saved room order is neither used nor changed.
+
 ## Reset next-clean profiles
 
 `narwal.set_pending_profiles` updates one docked robot's pending whole-floor

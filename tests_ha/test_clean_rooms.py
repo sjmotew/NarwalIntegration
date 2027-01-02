@@ -193,3 +193,11 @@ def test_services_yaml_has_valid_area_and_toggle_selectors():
     except vol.Invalid:
         # `reorder` on area selectors needs a newer HA than the pinned test harness.
         selector.selector({"area": {"multiple": True}})
+
+
+@pytest.mark.parametrize("data, expected", [({}, False), ({"robot_order": True}, True)])
+async def test_robot_order_is_opt_in(hass, rooms_robot, data, expected):
+    _coordinator, vacuum, start_rooms = rooms_robot
+    await _clean(hass, vacuum, rooms=[7, 4], **data)
+    assert start_rooms.await_args.args[0] == [7, 4]
+    assert start_rooms.await_args.kwargs["robot_order"] is expected

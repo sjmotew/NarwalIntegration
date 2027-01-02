@@ -84,6 +84,12 @@ clean_rooms:
           options:
             - standard
             - meticulous
+    robot_order:
+      name: Robot plans the order
+      description: Let the robot plan the order of the rooms instead of following the given or saved order. Needs at least two rooms; a single room is cleaned as usual.
+      default: false
+      selector:
+        boolean:
 
 set_pending_profiles:
   name: Set pending profiles
