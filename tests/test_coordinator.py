@@ -3763,6 +3763,56 @@ class TestCoordinatorResilience:
             DOCK_TASK_EMPTY_DUSTBIN
         )
 
+    async def test_prepare_clean_start_continues_after_nothing_to_end(self) -> None:
+        """A blocker the robot says it has nothing to end counts as stopped (#173)."""
+        coordinator = self._make_coordinator()
+        state = _docked_state()
+        state.station_activity = 1
+        coordinator.client.state = state
+        coordinator.data = state
+        coordinator.async_set_updated_data = MagicMock()
+
+        async def refresh() -> bool:
+            if coordinator.client.stop_dock_task.await_count:
+                state.station_activity = 0
+            return True
+
+        coordinator.async_refresh_dock_status = AsyncMock(side_effect=refresh)
+        coordinator.client.stop_dock_task = AsyncMock(
+            return_value=CommandResponse(
+                result_code=CommandResult.NOT_APPLICABLE, nothing_to_end=True
+            )
+        )
+
+        assert await coordinator.async_prepare_clean_start()
+
+        coordinator.client.stop_dock_task.assert_awaited_once_with(
+            DOCK_TASK_EMPTY_DUSTBIN
+        )
+        assert coordinator.async_refresh_dock_status.await_count == 2
+        assert can_start_cleaning(state)
+
+    async def test_prepare_clean_start_rejects_nothing_to_end_still_reported(
+        self,
+    ) -> None:
+        """After "nothing to end", a refresh that still shows the task blocks."""
+        coordinator = self._make_coordinator()
+        state = _docked_state()
+        state.station_activity = 1
+        coordinator.client.state = state
+        coordinator.data = state
+        coordinator.async_set_updated_data = MagicMock()
+        coordinator.async_refresh_dock_status = AsyncMock(return_value=True)
+        coordinator.client.stop_dock_task = AsyncMock(
+            return_value=CommandResponse(
+                result_code=CommandResult.NOT_APPLICABLE, nothing_to_end=True
+            )
+        )
+
+        assert not await coordinator.async_prepare_clean_start()
+
+        assert coordinator.async_refresh_dock_status.await_count == 2
+
     async def test_prepare_clean_start_rejects_failed_post_stop_refresh(self) -> None:
         """An accepted stop still requires authoritative refreshed state."""
         coordinator = self._make_coordinator()

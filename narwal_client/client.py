@@ -141,7 +141,7 @@ def _force_end_item_results(raw_payload: bytes) -> list[int]:
     """Return the per-item results (field 2) of a task/force_end answer.
 
     The robot answers with one value per item sent: 1 = ended, 2 = nothing to
-    end. Field 2 arrives packed (``12 02 02 02``) or, from a tolerant encoder,
+    end. This meaning has only been observed on the CX7 (#173). Field 2 arrives packed (``12 02 02 02``) or, from a tolerant encoder,
     as repeated varints (``10 02 10 02``). A malformed payload yields what was
     read so far.
     """
@@ -2154,6 +2154,7 @@ class NarwalClient:
                 # for every item: nothing was stopped, so do not clear the
                 # task optimistically or report success.
                 response.result_code = CommandResult.NOT_APPLICABLE
+                response.nothing_to_end = True
                 return response
             if _accepted_response(response) and not active_task_is_fresh:
                 _apply_accepted_dock_stop(self.state, active_task)

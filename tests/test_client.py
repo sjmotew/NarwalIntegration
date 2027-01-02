@@ -1733,6 +1733,7 @@ class TestDockTaskCommands:
             mock_refresh.return_value = False
             result = await client.stop_dock_task(task)
 
+        assert result.nothing_to_end is not ended
         if ended:
             assert result.accepted
             assert task not in client.state.dock_drying_tasks
