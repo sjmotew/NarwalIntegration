@@ -98,3 +98,11 @@ Every release is CI-tested, deployed to a live Home Assistant instance and verif
 Unofficial, community-developed, not affiliated with or endorsed by Narwal. The protocol was
 reverse-engineered from network traffic and the Narwal app; a firmware update may break it at any
 time. No data leaves your network. Use at your own risk. [MIT](LICENSE).
+
+### Battery wear (optional)
+
+Enable **Battery health** on the robot device for its health percentage, not
+its current charge. Attributes include charge cycles and full/rated capacity
+(mAh) when supplied. Reads require feature 53 and an awake robot; allow up to
+ten minutes after wake. The sensor never wakes the robot and refreshes at
+most once per six hours after a battery query. Missing data stays unknown.

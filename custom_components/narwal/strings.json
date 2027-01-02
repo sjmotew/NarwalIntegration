@@ -77,6 +77,9 @@
           "not_find_pet": "Pet not found"
         }
       },
+      "battery_health": {
+        "name": "Battery health"
+      },
       "charging_state": {
         "name": "Charging",
         "state": {
