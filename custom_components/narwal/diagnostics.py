@@ -108,7 +108,9 @@ def _map_summary(map_data: Any) -> dict[str, Any] | None:
         "rooms": [
             {
                 "room_id": room.room_id,
+                # As the robot sent it: empty until the user names the room.
                 "name": room.name,
+                "display_name": room.display_name,
                 "room_sub_type": room.room_sub_type,
                 "category": room.category,
             }

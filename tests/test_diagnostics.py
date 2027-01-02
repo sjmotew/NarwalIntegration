@@ -29,6 +29,7 @@ from custom_components.narwal.diagnostics import (  # noqa: E402
     _map_summary,
     async_get_config_entry_diagnostics,
 )
+from custom_components.narwal.narwal_client.models import MapData  # noqa: E402
 
 REDACTED = "**REDACTED**"
 
@@ -290,7 +291,7 @@ class TestRawPayloads:
     def test_map_summary_omits_the_compressed_payload(self) -> None:
         """Room structure is useful; a megabyte of packed grid is not."""
         # MagicMock(name=...) sets the mock's own name, not a `.name` attribute.
-        room = MagicMock(room_id=3, room_sub_type=5, category=1)
+        room = MagicMock(room_id=3, room_sub_type=5, category=1, display_name="Laundry")
         room.name = "Laundry"
         map_data = MagicMock(
             map_id=1, width=800, height=600, resolution=50, area=42,
@@ -303,8 +304,31 @@ class TestRawPayloads:
         assert summary["compressed_map_bytes"] == 4096
         assert "compressed_map" not in summary
         assert summary["rooms"] == [
-            {"room_id": 3, "name": "Laundry", "room_sub_type": 5, "category": 1}
+            {
+                "room_id": 3,
+                "name": "Laundry",
+                "display_name": "Laundry",
+                "room_sub_type": 5,
+                "category": 1,
+            }
         ]
+
+    def test_map_summary_names_rooms_the_user_did_not_name(self) -> None:
+        """The robot sends an empty name for a preset room type (#143)."""
+        map_data = MapData.from_response({
+            "2": {
+                "12": [
+                    {"1": 1, "2": 1, "3": b"Family Room", "4": 1},
+                    {"1": 2, "2": 3, "3": b"", "4": 1},
+                    {"1": 4, "2": 11, "4": 1},
+                ],
+            },
+        })
+
+        rooms = _map_summary(map_data)["rooms"]
+
+        assert [room["name"] for room in rooms] == ["Family Room", "", ""]
+        assert [room["display_name"] for room in rooms] == ["Family Room", "Living room", "Study"]
 
     def test_map_summary_handles_a_robot_with_no_map(self) -> None:
         assert _map_summary(None) is None
