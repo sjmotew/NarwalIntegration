@@ -98,3 +98,22 @@ Every release is CI-tested, deployed to a live Home Assistant instance and verif
 Unofficial, community-developed, not affiliated with or endorsed by Narwal. The protocol was
 reverse-engineered from network traffic and the Narwal app; a firmware update may break it at any
 time. No data leaves your network. Use at your own risk. [MIT](LICENSE).
+
+### Local cleaning duration preview (experimental)
+
+Call `narwal.estimate_cleaning_duration` with a vacuum target and response
+variable before `vacuum.start`. It returns `estimated_seconds` and
+`sample_count` for the pending room selection and settings without waking
+or commanding the robot. This is a local estimate, not the app's ETA.
+
+Measure elapsed wall time from the accepted HA start to the first inactive
+docked update, including intermediate washes and the trip home. Require
+positive cleaned area at 95–100% and a fresh normal result within 90 seconds
+of docking. Progress is evidence, not the clock: the robot's cleaning-time
+counter may omit part of the task.
+The estimate is the median of up to five such samples for the same floor,
+room order and profiles. It excludes post-clean dock work. Pauses, faults,
+runtime changes and missing finish telemetry can prevent learning. There is
+no default speed: expect null and zero samples on unsupported firmware,
+after integration reload or until a comparable run qualifies. Up to 32
+combinations are kept in memory per device.

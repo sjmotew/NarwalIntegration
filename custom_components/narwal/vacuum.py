@@ -333,6 +333,10 @@ async def async_setup_entry(
 
     platform = entity_platform.async_get_current_platform()
     platform.async_register_entity_service(
+        "estimate_cleaning_duration", {}, "async_estimate_cleaning_duration",
+        supports_response=SupportsResponse.ONLY,
+    )
+    platform.async_register_entity_service(
         SERVICE_GET_TOPIC_RESPONSE,
         GET_TOPIC_RESPONSE_SCHEMA,
         "async_get_topic_response",
@@ -849,6 +853,22 @@ class NarwalVacuum(NarwalEntity, RestoreEntity, StateVacuumEntity):
                 "narwal.get_topic_response is the action for reading a topic"
             )
         _raise_if_command_failed(resp, f"command {topic}")
+
+    async def async_estimate_cleaning_duration(self) -> ServiceResponse:
+        """Preview the pending vacuum.start selection without waking the robot."""
+        coordinator = self.coordinator
+        state = coordinator.data
+        floor = state.map_data if state else None
+        if not coordinator.profiles_loaded or not floor or not floor.map_id:
+            raise HomeAssistantError("Current map and profiles are required")
+        map_id = coordinator.room_settings_map_id(floor)
+        rooms = coordinator.selected_clean_room_ids_for(
+            [room.room_id for room in floor.rooms if room.room_id > 0], map_id=map_id
+        )
+        if not rooms:
+            raise HomeAssistantError("No matching rooms for the pending selection")
+        profiles = coordinator.room_clean_settings_for_rooms(rooms, map_id=map_id)
+        return coordinator.duration_preview.estimate(floor, profiles)
 
     async def async_get_topic_response(
         self,
